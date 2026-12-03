@@ -4,7 +4,7 @@ services:
     runtime: node
     region: oregon
     plan: free
-    buildCommand: pnpm install --frozen-lockfile && pnpm run build:api
-    startCommand: pnpm --filter @workspace/api-server run start
+    buildCommand: pnpm install --frozen-lockfile && pnpm --filter @redspace/api-server build
+    startCommand: node artifacts/api-server/dist/index.js
     healthCheckPath: /api/healthz
     autoDeploy: true
