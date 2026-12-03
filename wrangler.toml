@@ -1,0 +1,6 @@
+name = "redspace-web"
+compatibility_date = "2026-12-03"
+
+[assets]
+directory = "./artifacts/redspace-web/dist/public"
+not_found_handling = "single-page-application"

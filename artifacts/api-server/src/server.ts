@@ -37,10 +37,8 @@ const PUBLIC_DIR = path.join(ARTIFACT_DIR, "public");
 const UPLOADS_DIR = path.join(PUBLIC_DIR, "uploads");
 const AVATAR_DIR = path.join(PUBLIC_DIR, "avatars");
 
-// ── Neon .env loader ───────────────────────────────────────────────────────
-// Aponta o app para o Neon (production) quando workspace/.env.local ou .env existe.
-// Faz override de DATABASE_URL do Replit (helium) sem nova dependência.
-// Ordem: .env.local primeiro (dev), depois .env (publish).
+// ── Local environment loader ───────────────────────────────────────────────
+// Render supplies production variables directly; local files are only for dev.
 function _loadNeonEnvLocal(): void {
   try {
     const candidates = [
@@ -63,13 +61,13 @@ function _loadNeonEnvLocal(): void {
         if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
           v = v.slice(1, -1);
         }
-        if (k) process.env[k] = v;
+        if (k && process.env[k] === undefined) process.env[k] = v;
       }
-      console.log(`[env] loaded Neon config from ${f}`);
+      console.log(`[env] loaded configuration from ${f}`);
       break;
     }
   } catch (e) {
-    console.error("[env] failed to load .env.local:", e);
+    console.error("[env] failed to load local environment:", e);
   }
 }
 _loadNeonEnvLocal();
@@ -81,11 +79,16 @@ if (!fs.existsSync(USERS_FILE)) fs.writeFileSync(USERS_FILE, "[]");
 
 // ── PostgreSQL pool ────────────────────────────────────────────────────────
 // The app must never silently fall back to ephemeral local storage. Starting
-// without DATABASE_URL would make writes appear to work while they disappear
+// without a persistent database URL would make writes appear to work while they disappear
 // after a restart.
-const DATABASE_URL = process.env.DATABASE_URL;
+// The current schema is one logical database. CORE is the canonical Neon
+// database; the other names are accepted as migration aliases.
+const DATABASE_URL = process.env.DATABASE_URL_CORE ||
+  process.env.DATABASE_URL ||
+  process.env.DATABASE_URL_USERS ||
+  process.env.DATABASE_URL_CHAT;
 if (!DATABASE_URL) {
-  throw new Error("DATABASE_URL is required to start REDSPACE.");
+  throw new Error("DATABASE_URL_CORE (or DATABASE_URL) is required to start REDSPACE.");
 }
 
 const pool = new Pool({
@@ -117,18 +120,26 @@ if (pushConfigured) {
   );
 }
 
-// ── Neon Object Storage (S3-compatible) ───────────────────────────────────
-// Neon injects AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_ENDPOINT_URL_S3
-// and AWS_REGION. forcePathStyle is required by Neon Object Storage.
-const NEON_MEDIA_BUCKET = process.env.NEON_MEDIA_BUCKET || "redspace-media";
-const neonS3 = new S3Client({ forcePathStyle: true });
+// ── Cloudflare R2 / S3-compatible object storage ───────────────────────────
+const MEDIA_BUCKET = process.env.R2_BUCKET_NAME || process.env.NEON_MEDIA_BUCKET || "redspace-media";
+const usingR2 = Boolean(process.env.R2_ACCOUNT_ID || process.env.R2_ENDPOINT);
+const R2_ENDPOINT = process.env.R2_ENDPOINT ||
+  (process.env.R2_ACCOUNT_ID ? `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : undefined);
+const mediaS3 = new S3Client({
+  region: "auto",
+  endpoint: R2_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3,
+  forcePathStyle: !usingR2,
+  credentials: process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY
+    ? { accessKeyId: process.env.R2_ACCESS_KEY_ID, secretAccessKey: process.env.R2_SECRET_ACCESS_KEY }
+    : undefined,
+});
 
 class NeonObjectFile {
   constructor(private readonly key: string) {}
 
   async save(body: Buffer, options: { contentType?: string; resumable?: boolean } = {}) {
-    await neonS3.send(new PutObjectCommand({
-      Bucket: NEON_MEDIA_BUCKET,
+    await mediaS3.send(new PutObjectCommand({
+      Bucket: MEDIA_BUCKET,
       Key: this.key,
       Body: body,
       ContentType: options.contentType,
@@ -138,7 +149,7 @@ class NeonObjectFile {
 
   async exists(): Promise<[boolean]> {
     try {
-      await neonS3.send(new HeadObjectCommand({ Bucket: NEON_MEDIA_BUCKET, Key: this.key }));
+      await mediaS3.send(new HeadObjectCommand({ Bucket: MEDIA_BUCKET, Key: this.key }));
       return [true];
     } catch {
       return [false];
@@ -146,7 +157,7 @@ class NeonObjectFile {
   }
 
   async download(): Promise<[Buffer]> {
-    const result = await neonS3.send(new GetObjectCommand({ Bucket: NEON_MEDIA_BUCKET, Key: this.key }));
+    const result = await mediaS3.send(new GetObjectCommand({ Bucket: MEDIA_BUCKET, Key: this.key }));
     const body = result.Body;
     if (!body) throw new Error(`Object ${this.key} has no body`);
     return [Buffer.from(await body.transformToByteArray())];
@@ -165,7 +176,9 @@ class NeonObjectBucket {
 
 let _neonBucket: NeonObjectBucket | null = null;
 function getGCSBucket() {
-  if (!process.env.AWS_ENDPOINT_URL_S3 || !process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) return null;
+  const hasR2 = Boolean(process.env.R2_ACCOUNT_ID && process.env.R2_ACCESS_KEY_ID && process.env.R2_SECRET_ACCESS_KEY);
+  const hasS3 = Boolean(process.env.AWS_ENDPOINT_URL_S3 && process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY);
+  if (!hasR2 && !hasS3) return null;
   if (!_neonBucket) _neonBucket = new NeonObjectBucket();
   return _neonBucket;
 }
@@ -3792,7 +3805,14 @@ io.on("connection", (socket: any) => {
   });
 });
 
-app.use(cors());
+const corsOrigins = (process.env.CORS_ORIGINS || "*")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+app.use(cors({
+  origin: corsOrigins.includes("*") ? true : corsOrigins,
+  credentials: true,
+}));
 app.use(express.json({ limit: "200mb" }));
 app.use(express.urlencoded({ limit: "200mb", extended: true }));
 app.use(express.static(PUBLIC_DIR, {
