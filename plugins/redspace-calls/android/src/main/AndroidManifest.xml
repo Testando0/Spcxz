@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Chamadas: sem estas o getUserMedia do app falha e a ligação mostra
+         "Microfone indisponível". O pedido em tempo de execução já é feito
+         pelo WebView do Capacitor quando a chamada começa; só faltava
+         declarar as permissões no manifest. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <application>
         <!-- Intercepta as mensagens FCM antes do serviço do plugin de push
