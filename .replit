@@ -39,7 +39,7 @@ defaultBucketID = "replit-objstore-c7cb41e9-1d62-48fc-8243-91ded50bcaec"
 
 [userenv]
 
-[userenv.shared]
-VAPID_PRIVATE_KEY = "FOST45nrc3I1JkM5RYu3E7jyQXXCz10V7JqKXrc9Eks"
-VAPID_PUBLIC_KEY = "BLiQWf3OKEPWNmJfx2ahPSA6jQQmgfQpMZbVWPbMuANu3vrmElcHpQ2vJH6xzRszvuB_jDpYKt3P5FCiR9RRAOY"
-VAPID_SUBJECT = "mailto:admin@redspace.app"
+# Segredos (VAPID_*, DATABASE_URL, etc.) NÃO vão neste arquivo: vivem no
+# dashboard do Render / `neon env pull` e no .env local (gitignored).
+# Um par de chaves VAPID já vazou no histórico do git via [userenv.shared] e
+# PRECISA ser rotacionado — ver replit.md / relatório da migração.
