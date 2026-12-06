@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - "artifacts/redspace-web/**"
+      - "plugins/**"
       - ".github/workflows/build-apk.yml"
   workflow_dispatch:
 
