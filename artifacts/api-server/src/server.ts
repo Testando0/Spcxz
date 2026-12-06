@@ -2597,6 +2597,17 @@ io.on("connection", (socket: any) => {
     if (data.to && onlineUsers.has(data.to.toLowerCase()))
       onlineUsers.get(data.to.toLowerCase())!.forEach((sid) => io.to(sid).emit("call_ice", { from: data.from, candidate: data.candidate }));
   });
+  // Compartilhamento de tela (APK): o WebView não tem getDisplayMedia, então
+  // a captura é nativa e os quadros JPEG chegam por aqui. O servidor só
+  // repassa — não processa o quadro.
+  socket.on("screen_frame", (data: any) => {
+    if (data.to && onlineUsers.has(data.to.toLowerCase()))
+      onlineUsers.get(data.to.toLowerCase())!.forEach((sid) => io.to(sid).emit("screen_frame", { from: data.from, frame: data.frame }));
+  });
+  socket.on("screen_share_stop", (data: any) => {
+    if (data.to && onlineUsers.has(data.to.toLowerCase()))
+      onlineUsers.get(data.to.toLowerCase())!.forEach((sid) => io.to(sid).emit("screen_share_stop", { from: data.from }));
+  });
   socket.on("call_media_mode", (data: any) => {
     if (data.to && onlineUsers.has(data.to.toLowerCase()))
       onlineUsers.get(data.to.toLowerCase())!.forEach((sid) => io.to(sid).emit("call_media_mode", {

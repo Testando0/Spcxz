@@ -1971,7 +1971,7 @@ async function _getDisplayMedia(){
 function _updateScreenShareControls(){
   const actions=document.getElementById('call-share-actions');
   if(actions)actions.style.display=currentCallType==='video'?'flex':'none';
-  const sharing=!!screenStream;
+  const sharing=!!screenStream||nativeScreenSharing;
   const screenLabel=document.getElementById('screen-share-label');
   const cameraLabel=document.getElementById('screen-camera-share-label');
   if(screenLabel)screenLabel.textContent=sharing&&!screenShareWithCamera?'Parar tela':'Compartilhar tela';
@@ -1993,6 +1993,13 @@ async function stopScreenShare(){
 async function toggleScreenShare(withCamera=false){
   if(currentCallType!=='video')return showToast('O compartilhamento de tela funciona em chamadas de vídeo','info');
   if(screenShareBusy)return;
+  // Nativo (APK): o WebView não tem getDisplayMedia — a captura é feita pelo
+  // plugin (MediaProjection) e os quadros vão pelo socket. O withCamera é
+  // ignorado no nativo (só a tela). Navegadores usam o caminho web abaixo.
+  if(_isNativeApp()){
+    if(nativeScreenSharing)return _stopNativeScreenShare();
+    return _startNativeScreenShare();
+  }
   if(screenStream){
     if(screenShareWithCamera===withCamera)return stopScreenShare();
     await stopScreenShare();
@@ -2166,6 +2173,8 @@ function endCall(){
 function endCallCleanup(){
   _dismissNativeCall();
   _stopNativeCallService();
+  if(nativeScreenSharing)_stopNativeScreenShare();
+  _hideRemoteScreenFrame();
   stopRing();
   if(screenStream){
     screenStream.getTracks().forEach(track=>track.stop());
@@ -2406,6 +2415,13 @@ function initSocket(){
   });
   socket.on('call_media_mode',data=>{
     if(data?.from)_applyRemoteCallMediaMode(data.from,data.mode,data.withCamera);
+  });
+  // Tela compartilhada pelo outro lado (APK: quadros JPEG via socket).
+  socket.on('screen_frame',data=>{
+    if(data?.frame&&data?.from&&data.from!==me)_showRemoteScreenFrame(data.from,data.frame);
+  });
+  socket.on('screen_share_stop',data=>{
+    if(data?.from)_hideRemoteScreenFrame(data.from);
   });
   socket.on('call_rejected',()=>{showToast('Chamada rejeitada','error');endCallCleanup();});
   socket.on('call_ended',()=>endCallCleanup());
@@ -8326,6 +8342,89 @@ window.onload=function(){
   }
   function _stopNativeCallService(){
     try{const C=_callsPlugin();if(C&&C.endCall)C.endCall().catch(()=>{});}catch(_){}
+  }
+  // ── Compartilhamento de tela nativo (APK) ──────────────────────────────
+  // O WebView não tem getDisplayMedia: o plugin captura a tela (MediaProjection)
+  // e entrega os quadros JPEG pelo evento "screenFrame"; o JS repassa cada
+  // quadro ao outro lado da chamada pelo socket. Escopo 1:1 (activeChat).
+  let nativeScreenSharing=false;
+  let _screenFrameHandle=null;
+  let _screenStoppedHandle=null;
+  async function _startNativeScreenShare(){
+    if(screenShareBusy)return;
+    screenShareBusy=true;
+    try{
+      const C=_callsPlugin();
+      if(!C||!C.startScreenShare)throw new Error('plugin indisponivel');
+      // Registra os listeners ANTES de pedir a permissão, para não perder nada.
+      _screenFrameHandle=await C.addListener('screenFrame',data=>{
+        const frame=data?.frame;
+        if(!frame||!socket||!nativeScreenSharing)return;
+        const to=activeChat;
+        if(!to)return;
+        socket.emit('screen_frame',{to,from:me,frame});
+      });
+      _screenStoppedHandle=await C.addListener('screenShareStopped',()=>{
+        // Usuário parou pela UI do sistema: limpa como se tivesse tocado no botão.
+        _stopNativeScreenShare();
+      });
+      const res=await C.startScreenShare();
+      if(!res||res.ok===false){
+        await _removeScreenShareListeners();
+        showToast('Compartilhamento de tela cancelado','info');
+        return;
+      }
+      nativeScreenSharing=true;
+      _updateScreenShareControls();
+    }catch(e){
+      await _removeScreenShareListeners();
+      showToast('Não foi possível compartilhar a tela','error');
+    }finally{
+      screenShareBusy=false;
+    }
+  }
+  async function _stopNativeScreenShare(){
+    if(!nativeScreenSharing&&!_screenFrameHandle)return;
+    nativeScreenSharing=false;
+    await _removeScreenShareListeners();
+    try{const C=_callsPlugin();if(C&&C.stopScreenShare)await C.stopScreenShare().catch(()=>{});}catch(_){}
+    if(socket&&activeChat)socket.emit('screen_share_stop',{to:activeChat,from:me});
+    _updateScreenShareControls();
+  }
+  async function _removeScreenShareListeners(){
+    try{if(_screenFrameHandle&&_screenFrameHandle.remove)await _screenFrameHandle.remove();}catch(_){}
+    try{if(_screenStoppedHandle&&_screenStoppedHandle.remove)await _screenStoppedHandle.remove();}catch(_){}
+    _screenFrameHandle=null;_screenStoppedHandle=null;
+  }
+  // Exibe a tela compartilhada pelo outro lado (quadros JPEG via socket) num
+  // tile dentro da área de vídeo da chamada, igual aos tiles de vídeo.
+  function _showRemoteScreenFrame(from,frame){
+    const stage=document.getElementById('call-video-stage');
+    if(!stage||!from||!frame)return;
+    let tile=document.getElementById('call-tile-screen-'+from);
+    if(!tile){
+      tile=document.createElement('div');
+      tile.id='call-tile-screen-'+from;
+      tile.className='call-video-tile';
+      const name=document.createElement('span');
+      name.className='call-tile-name';
+      name.textContent=from+' · Tela';
+      tile.appendChild(name);
+      const img=document.createElement('img');
+      img.style.cssText='width:100%;height:100%;object-fit:contain;background:#000;';
+      tile.appendChild(img);
+      stage.appendChild(tile);
+    }
+    const img=tile.querySelector('img');
+    if(img)img.src='data:image/jpeg;base64,'+frame;
+    stage.classList.add('visible');
+  }
+  function _hideRemoteScreenFrame(from){
+    if(from){
+      document.getElementById('call-tile-screen-'+from)?.remove();
+    }else{
+      document.querySelectorAll('[id^="call-tile-screen-"]').forEach(el=>el.remove());
+    }
   }
   function _isNativeApp(){
     try{return !!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());}

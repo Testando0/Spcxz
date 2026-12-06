@@ -1,9 +1,20 @@
 package com.redspace.calls;
 
+import android.app.Activity;
+import android.content.Context;
+import android.content.Intent;
+import android.media.projection.MediaProjection;
+import android.media.projection.MediaProjectionManager;
+import android.os.Handler;
+import android.os.Looper;
+
+import androidx.activity.result.ActivityResult;
+
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
@@ -55,6 +66,110 @@ public class RedspaceCallsPlugin extends Plugin {
     public void endCall(PluginCall call) {
         try {
             CallInProgressService.stop(getContext());
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    /** Compartilhamento de tela (APK): o WebView não tem getDisplayMedia, então
+     *  a captura é nativa (MediaProjection) e os quadros chegam ao JS pelo
+     *  evento "screenFrame". Abre o diálogo do sistema para o usuário permitir. */
+    @PluginMethod
+    public void startScreenShare(PluginCall call) {
+        try {
+            if (getActivity() == null) {
+                JSObject res = new JSObject();
+                res.put("ok", false);
+                call.resolve(res);
+                return;
+            }
+            MediaProjectionManager mgr = (MediaProjectionManager) getActivity().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            if (mgr == null) {
+                JSObject res = new JSObject();
+                res.put("ok", false);
+                call.resolve(res);
+                return;
+            }
+            startActivityForResult(call, mgr.createScreenCaptureIntent(), "onScreenShareResult");
+        } catch (Exception e) {
+            try {
+                JSObject res = new JSObject();
+                res.put("ok", false);
+                call.resolve(res);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @ActivityCallback
+    public void onScreenShareResult(PluginCall call, ActivityResult result) {
+        try {
+            if (call == null) {
+                return;
+            }
+            JSObject denied = new JSObject();
+            denied.put("ok", false);
+            if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || getActivity() == null) {
+                call.resolve(denied);
+                return;
+            }
+            MediaProjectionManager mgr = (MediaProjectionManager) getActivity().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+            if (mgr == null) {
+                call.resolve(denied);
+                return;
+            }
+            MediaProjection projection = mgr.getMediaProjection(result.getResultCode(), result.getData());
+            if (projection == null) {
+                call.resolve(denied);
+                return;
+            }
+            ScreenShareService.setFrameListener(new ScreenShareService.FrameListener() {
+                @Override
+                public void onFrame(String base64Jpeg) {
+                    // O listener roda na thread de captura: avisa o JS na main.
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        try {
+                            JSObject data = new JSObject();
+                            data.put("frame", base64Jpeg);
+                            notifyListeners("screenFrame", data);
+                        } catch (Exception ignored) {
+                        }
+                    });
+                }
+
+                @Override
+                public void onStopped() {
+                    // Usuário parou pela UI do sistema: avisa o JS para limpar.
+                    new Handler(Looper.getMainLooper()).post(() -> {
+                        try {
+                            notifyListeners("screenShareStopped", new JSObject());
+                        } catch (Exception ignored) {
+                        }
+                    });
+                }
+            });
+            ScreenShareService.setProjection(projection);
+            ScreenShareService.start(getContext());
+            JSObject res = new JSObject();
+            res.put("ok", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            try {
+                if (call != null) {
+                    JSObject res = new JSObject();
+                    res.put("ok", false);
+                    call.resolve(res);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @PluginMethod
+    public void stopScreenShare(PluginCall call) {
+        try {
+            ScreenShareService.setFrameListener(null);
+            ScreenShareService.stop(getContext());
         } catch (Exception ignored) {
         }
         call.resolve();
