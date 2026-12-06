@@ -77,23 +77,36 @@ _loadNeonEnvLocal();
 });
 if (!fs.existsSync(USERS_FILE)) fs.writeFileSync(USERS_FILE, "[]");
 
-// ── PostgreSQL pool ────────────────────────────────────────────────────────
+// ── PostgreSQL pool (Neon — the ONLY database) ──────────────────────────────
 // The app must never silently fall back to ephemeral local storage. Starting
 // without a persistent database URL would make writes appear to work while they disappear
 // after a restart.
-// The current schema is one logical database. CORE is the canonical Neon
-// database; the other names are accepted as migration aliases.
+// The current schema is one logical database. DATABASE_URL_CORE is the canonical
+// Neon database; DATABASE_URL is the standard alias, and DATABASE_URL_USERS /
+// DATABASE_URL_CHAT are legacy aliases from the multi-database era, kept only
+// as fallbacks.
 const DATABASE_URL = process.env.DATABASE_URL_CORE ||
   process.env.DATABASE_URL ||
   process.env.DATABASE_URL_USERS ||
   process.env.DATABASE_URL_CHAT;
 if (!DATABASE_URL) {
-  throw new Error("DATABASE_URL_CORE (or DATABASE_URL) is required to start REDSPACE.");
+  throw new Error("DATABASE_URL (Neon Postgres) is required to start REDSPACE.");
+}
+
+// Neon requires TLS. `pg` honours `sslmode` from the connection string, but an
+// explicit `ssl` object overrides it, so derive it here: only `sslmode=disable`
+// (local non-TLS Postgres, e.g. smoke tests) runs without TLS.
+function _pgSslFromUrl(url: string): { rejectUnauthorized: boolean } | undefined {
+  try {
+    const sslmode = new URL(url).searchParams.get("sslmode");
+    if (sslmode === "disable") return undefined;
+  } catch {}
+  return { rejectUnauthorized: false };
 }
 
 const pool = new Pool({
   connectionString: DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
+  ssl: _pgSslFromUrl(DATABASE_URL),
 });
 
 try {
@@ -417,7 +430,7 @@ async function syncLocalFilesToGCS(): Promise<void> {
   if (uploaded > 0) console.log(`[GCS sync] synced ${uploaded} local file(s) to GCS`);
 }
 
-// ── SQLite-compatible wrapper around pg ───────────────────────────────────
+// ── Legacy-placeholder wrapper around pg ───────────────────────────────────
 // Converts ? placeholders to $1…$N and handles INSERT OR IGNORE syntax.
 function _pgPreprocess(sql: string): string {
   const hadIgnore = /INSERT\s+OR\s+IGNORE\s+INTO/i.test(sql);
@@ -757,13 +770,13 @@ async function sendPushToUser(username: string, payload: object): Promise<{ sent
   return summary;
 }
 
-// ── SQLite-backed user store ──────────────────────────────────────────────
+// ── PostgreSQL-backed user store ──────────────────────────────────────────────
 let _usersCache: any[] = [];
 
 const getUsers = (): any[] => _usersCache;
 
 // Write user data to JSON registry (plain text, committed to git) so accounts
-// survive even when the SQLite binary rolls back to an older deployed state.
+// survive a fresh/empty database — restore source of last resort at startup.
 let _registrySaveTimer: ReturnType<typeof setTimeout> | null = null;
 const _flushRegistry = (): void => {
   if (_registrySaveTimer) return;

@@ -13,7 +13,17 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="REDSPACE">
 <script src="https://unpkg.com/twemoji@14.0.2/dist/twemoji.min.js" crossorigin="anonymous"></script>
-<script src="/socket.io/socket.io.js"></script>
+<script>
+// Base da API em runtime. Em dev o Vite faz proxy (caminhos relativos); no build
+// o Vite substitui %VITE_API_URL% pela env de build (ex.: URL pública do Render).
+// Sem valor (placeholder não substituído), segue relativo (dev / Cloudflare).
+(function(){var v="%VITE_API_URL%";window.__REDSPACE_API_URL__=(v&&v.charAt(0)!=="%")?v.replace(/\/$/,""):"";})();
+</script>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
+<script>
+// Fallback: se o CDN falhar, carrega o cliente servido pela própria API.
+if(typeof io==="undefined"){document.write('<script src="'+(window.__REDSPACE_API_URL__||"")+'/socket.io/socket.io.js"><\/script>');}
+</script>
 <style>
 :root{
   --bg:#090909;--bg2:#111;--bg3:#1a1a1a;--bg4:#222;
@@ -1605,6 +1615,19 @@ img[src=""]{display:none;}
 
 <script>
 // ====== GLOBALS ======
+// ====== API BASE (web vs. app Android) ======
+// Em dev / Cloudflare o app usa caminhos relativos (proxy Vite ou mesma origem).
+// No APK (Capacitor) a base vem de window.__REDSPACE_API_URL__ (build-time,
+// VITE_API_URL). O wrapper abaixo prefixa todo fetch relativo e o Socket.IO.
+const API_BASE=(window.__REDSPACE_API_URL__||"").replace(/\/$/,"");
+if(API_BASE){
+  const _fetch=window.fetch.bind(window);
+  window.fetch=function(input,init){
+    if(typeof input==="string"&&input.charAt(0)==="/")input=API_BASE+input;
+    else if(input instanceof Request&&input.url.indexOf(location.origin)===0)input=new Request(API_BASE+input.url.slice(location.origin.length),input);
+    return _fetch(input,init);
+  };
+}
 let me='',myAvatar='',myDN='';
 let socket=null;
 let activeChat=null,isGroupChat=false,activeChatType='dm';
@@ -2169,7 +2192,7 @@ function toggleSpeaker(){
 // ====== SOCKET ======
 function initSocket(){
   if(socket)socket.disconnect();
-  socket=io();
+  socket=API_BASE?io(API_BASE):io();
   socket.emit('join',me);
 
   socket.on('connect',()=>{
@@ -8145,7 +8168,8 @@ window.onload=function(){
     }
   }
 
-  if('serviceWorker' in navigator){
+  // Sem service worker dentro do shell Capacitor (push web não se aplica ao APK).
+  if('serviceWorker' in navigator&&!window.Capacitor){
     navigator.serviceWorker.register('/sw.js').then(reg=>{
       window._swReg=reg;
       navigator.serviceWorker.addEventListener('message',ev=>{
