@@ -1500,6 +1500,85 @@ async function ensureYtDlp(): Promise<void> {
   return _ytDlpDownload;
 }
 
+// ── Download de áudio via API Bronxys ─────────────────────────────────────
+// Primeira tentativa do /play: a API baixa o áudio no lugar dos módulos
+// (o YouTube bloqueia o IP do Render e os módulos falham lá). A chave vem
+// de BRONXYS_API_KEY (env) — nunca escreva a chave no código.
+// Formato da resposta de sucesso é desconhecido — trata de forma defensiva:
+// (a) corpo binário/áudio → salva direto; (b) JSON com URL → baixa da URL;
+// (c) {"erro": ...} → loga e devolve "" (o chamador cai para o yt-dlp).
+function _bronxysFindUrl(data: any): string {
+  if (!data || typeof data !== "object") return "";
+  if (Array.isArray(data)) {
+    for (const item of data) {
+      const u = _bronxysFindUrl(item);
+      if (u) return u;
+    }
+    return "";
+  }
+  const keys = ["url", "audio", "download", "link", "download_url", "audio_url", "file", "src", "resultado", "result", "data"];
+  for (const k of keys) {
+    const v = data[k];
+    if (typeof v === "string" && /^https?:\/\//.test(v)) return v;
+    if (v && typeof v === "object") {
+      const nested = _bronxysFindUrl(v);
+      if (nested) return nested;
+    }
+  }
+  return "";
+}
+
+async function _bronxysSaveBuffer(buf: Buffer, baseName: string): Promise<string> {
+  if (!buf || buf.length === 0) return "";
+  const filename = `${baseName}.mp3`;
+  const absPath = path.join(UPLOADS_DIR, filename);
+  const urlPath = `/uploads/${filename}`;
+  if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  fs.writeFileSync(absPath, buf);
+  try { await gcsUploadWithRetry(buf, `uploads/${filename}`, "audio/mpeg", 5, absPath); } catch (e: any) { console.error("[Bronxys /play] durabilidade falhou:", e?.message || e); }
+  console.log(`[Bronxys /play] baixado ${filename} (${buf.length} bytes)`);
+  return urlPath;
+}
+
+async function _downloadWithBronxys(nomeUrl: string, baseName: string): Promise<string> {
+  const apiKey = process.env.BRONXYS_API_KEY;
+  if (!apiKey) { console.error("[Bronxys /play] BRONXYS_API_KEY não configurada"); return ""; }
+  if (!nomeUrl) return "";
+  const endpoint = `https://api.bronxyshost.com.br/api-bronxys/play?nome_url=${encodeURIComponent(nomeUrl)}&apikey=${encodeURIComponent(apiKey)}`;
+  try {
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(60000) });
+    const contentType = res.headers.get("content-type") || "";
+    const buf = Buffer.from(await res.arrayBuffer());
+    const preview = buf.toString("utf8").slice(0, 300);
+    console.log(`[Bronxys /play] nome_url=${nomeUrl.slice(0, 80)} HTTP ${res.status} content-type=${contentType} body(300)=${preview}`);
+    if (!res.ok) return "";
+    // (b/c) JSON: erro da API ou URL de download
+    if (contentType.includes("json") || preview.trimStart().startsWith("{")) {
+      let data: any = null;
+      try { data = JSON.parse(buf.toString("utf8")); } catch {}
+      if (data) {
+        if (data.erro || data.error) { console.error("[Bronxys /play] erro da API:", data.erro || data.error); return ""; }
+        const url = _bronxysFindUrl(data);
+        if (url) {
+          console.log(`[Bronxys /play] URL de download encontrada no JSON: ${url.slice(0, 120)}`);
+          try {
+            const dlRes = await fetch(url, { signal: AbortSignal.timeout(60000) });
+            if (!dlRes.ok) { console.error("[Bronxys /play] download da URL falhou HTTP", dlRes.status); return ""; }
+            return _bronxysSaveBuffer(Buffer.from(await dlRes.arrayBuffer()), baseName);
+          } catch (e: any) { console.error("[Bronxys /play] falha ao baixar da URL:", e?.message || e); return ""; }
+        }
+        console.error("[Bronxys /play] JSON sem URL de download conhecida");
+        return "";
+      }
+    }
+    // (a) corpo binário/áudio — salva direto como mp3
+    return _bronxysSaveBuffer(buf, baseName);
+  } catch (e: any) {
+    console.error("[Bronxys /play] falha na chamada:", e?.message || e);
+    return "";
+  }
+}
+
 // Baixa o áudio com yt-dlp (primeira tentativa). Devolve o caminho
 // /uploads/...mp3 ou "" se falhar (o chamador cai para o ytdl-core).
 async function _downloadWithYtDlp(videoId: string, baseName: string): Promise<string> {
@@ -1923,9 +2002,13 @@ async function processKuromiGroupCommand(
           kuroSend(infoCaption);
         }
         kuroSend("🎧 Baixando áudio...");
-        // ── 3) Download: ytdl-core primeiro, serviço externo como fallback ──
+        // ── 3) Download: API Bronxys primeiro, yt-dlp/ytdl depois, serviço externo por último ──
         let savedPath = "";
-        if (video.videoId) savedPath = await _downloadYoutubeAudioToMp3(video.videoId);
+        const bronxysBase = `music_kuromi_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`;
+        // Bronxys: prefere a URL do YouTube; se falhar, tenta com o nome da música.
+        if (video.videoId) savedPath = await _downloadWithBronxys(`https://www.youtube.com/watch?v=${video.videoId}`, bronxysBase);
+        if (!savedPath) savedPath = await _downloadWithBronxys(query, bronxysBase);
+        if (!savedPath && video.videoId) savedPath = await _downloadYoutubeAudioToMp3(video.videoId);
         if (!savedPath) {
           try {
             const audioRes = await fetch(`https://kuromi-system-tech.onrender.com/api/play-audio?name=${encodeURIComponent(video.title)}`, { signal: AbortSignal.timeout(60000) });
