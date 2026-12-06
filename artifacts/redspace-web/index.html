@@ -49,24 +49,16 @@ img,video{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 .glass{backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);}
 #chat-room{position:fixed;inset:0;background:var(--bg);z-index:100;transform:translateX(100%);transition:transform .3s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;}
 .chat-open{transform:translateX(0)!important;}
-.msg-bubble{max-width:78%;padding:12px 16px 10px;border-radius:24px;font-size:16px;line-height:1.5;position:relative;overflow:hidden;-webkit-user-select:none;user-select:none;animation:mi .18s ease both;word-break:break-word;overflow-wrap:break-word;}
-.msg-me{background:linear-gradient(135deg,rgba(var(--red-rgb),.96),rgba(var(--red-rgb),.78));border:1px solid rgba(var(--red-rgb),.6);align-self:flex-end;border-bottom-right-radius:4px;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.4),0 1px 3px rgba(0,0,0,.25);}
-.msg-them{background:var(--bg4);align-self:flex-start;border-bottom-left-radius:4px;border:1px solid rgba(255,255,255,.1);box-shadow:0 4px 14px rgba(0,0,0,.35),0 1px 3px rgba(0,0,0,.2);}
+.msg-bubble{max-width:70%;padding:7px 10px 5px;border-radius:16px;font-size:14.5px;line-height:1.42;position:relative;overflow:hidden;-webkit-user-select:none;user-select:none;animation:mi .18s ease both;word-break:break-word;overflow-wrap:break-word;}
+.msg-me{background:rgba(var(--red-rgb),.88);border:1px solid rgba(var(--red-rgb),.6);align-self:flex-end;border-bottom-right-radius:3px;color:#fff;box-shadow:0 2px 12px rgba(0,0,0,.5);}
+.msg-them{background:rgba(28,28,28,.96);align-self:flex-start;border-bottom-left-radius:3px;border:1px solid rgba(255,255,255,.1);box-shadow:0 1px 8px rgba(0,0,0,.5);}
 .msg-bubble p{pointer-events:none;-webkit-user-select:none;user-select:none;word-break:break-word;overflow-wrap:break-word;white-space:pre-wrap;margin:0;}
-.msg-reaction{display:inline-block;background:var(--bg3);border:1px solid var(--border);border-radius:999px;padding:2px 8px;font-size:13px;z-index:5;line-height:1.6;box-shadow:0 2px 8px rgba(0,0,0,.55);margin-top:-7px;cursor:default;user-select:none;}
-.msg-me.grp-top{border-top-right-radius:8px;}
-.msg-me.grp-bot{border-bottom-right-radius:8px;}
-.msg-them.grp-top{border-top-left-radius:8px;}
-.msg-them.grp-bot{border-bottom-left-radius:8px;}
-.msg-system{align-self:center;background:var(--bg4);border:1px solid var(--border);border-radius:999px;padding:7px 16px;font-size:12px;font-weight:700;color:var(--text2);text-align:center;margin:10px auto;max-width:88%;word-break:break-word;pointer-events:none;}
-/* ===== CHAT — MATERIAL 3 (chips de data, ticks, mídia, header, input) ===== */
-.msg-date-chip{align-self:center;background:rgba(var(--red-rgb),.16);border:1px solid rgba(var(--red-rgb),.38);color:var(--red2);font-size:12.5px;font-weight:800;padding:7px 18px;border-radius:999px;margin:12px auto 8px;box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap;max-width:88%;overflow:hidden;text-overflow:ellipsis;}
-.msg-tick{font-size:11px;letter-spacing:-1px;}
-.msg-bubble:not(.sticker-bubble):has(>img),.msg-bubble:not(.sticker-bubble):has(>video){padding:6px;}
-.msg-bubble:not(.sticker-bubble):has(>img) img,.msg-bubble:not(.sticker-bubble):has(>video) video{border-radius:18px;}
-#chat-room>header{box-shadow:0 6px 24px rgba(0,0,0,.55);}
-#textarea-wrap-outer:focus-within{border-color:rgba(var(--red-rgb),.7);box-shadow:0 0 0 2px rgba(var(--red-rgb),.3),0 4px 16px rgba(0,0,0,.35);}
-#input-bar{box-shadow:0 -6px 24px rgba(0,0,0,.5);}
+.msg-reaction{display:inline-block;background:#252525;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:2px 8px;font-size:13px;z-index:5;line-height:1.6;box-shadow:0 2px 8px rgba(0,0,0,.55);margin-top:-7px;cursor:default;user-select:none;}
+.msg-me.grp-top{border-top-right-radius:5px;}
+.msg-me.grp-bot{border-bottom-right-radius:5px;}
+.msg-them.grp-top{border-top-left-radius:5px;}
+.msg-them.grp-bot{border-bottom-left-radius:5px;}
+.msg-system{align-self:center;background:rgba(255,255,255,.08);border-radius:12px;padding:4px 16px;font-size:12px;color:var(--text3);text-align:center;margin:8px auto;max-width:88%;word-break:break-word;pointer-events:none;}
 .fab-menu-item{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:12px;cursor:pointer;font-size:15px;font-weight:700;color:var(--text);transition:background .15s;touch-action:manipulation;}
 .fab-menu-item:hover,.fab-menu-item:active{background:var(--bg3);}
 .view-once-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;color:var(--red);opacity:.8;margin-bottom:4px;}
@@ -334,7 +326,7 @@ img[src=""]{display:none;}
 .arch-icon{width:40px;height:40px;border-radius:50%;background:rgba(var(--red-rgb),.12);display:flex;align-items:center;justify-content:center;flex-shrink:0;}
 
 /* ===== GROUP MSG WITH AVATAR ===== */
-.group-msg-row{display:flex;align-items:flex-end;gap:8px;margin:7px 0;}
+.group-msg-row{display:flex;align-items:flex-end;gap:8px;margin:3px 0;}
 .group-msg-avatar{width:30px;height:30px;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#2a2a2a,#1a1a1a);flex-shrink:0;margin-bottom:2px;cursor:pointer;border:1.5px solid rgba(255,255,255,.08);}
 .group-msg-avatar-spacer{width:30px;flex-shrink:0;}
 .group-msg-col{display:flex;flex-direction:column;flex:1;min-width:0;}
@@ -353,7 +345,7 @@ img[src=""]{display:none;}
 .group-sender-name{font-size:11px;font-weight:800;color:var(--red);margin-left:2px;margin-bottom:3px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 
 /* ===== REPLY CONTEXT IN BUBBLES ===== */
-.reply-ctx{background:rgba(0,0,0,.2);border-left:3px solid var(--red2);padding:8px 12px;border-radius:14px;margin-bottom:7px;font-size:12px;opacity:.9;cursor:pointer;}
+.reply-ctx{background:rgba(0,0,0,.22);border-left:3px solid rgba(255,255,255,.35);padding:5px 9px;border-radius:8px;margin-bottom:7px;font-size:12px;opacity:.85;cursor:pointer;}
 .reply-ctx strong{display:block;font-size:11px;margin-bottom:2px;color:rgba(255,255,255,.7);}
 .reply-ctx span{color:rgba(255,255,255,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:240px;}
 
@@ -423,23 +415,11 @@ img[src=""]{display:none;}
 .sticker-cell .stk-e{font-size:56px;line-height:1;user-select:none;pointer-events:none;}
 .sticker-cell img{width:75%;height:75%;object-fit:contain;pointer-events:none;}
 .sticker-fav-badge{position:absolute;top:3px;right:3px;font-size:10px;line-height:1;}
-/* Sticker bubble in chat — sem bolha (estilo WhatsApp/Telegram): a bolha abraça
-   o sticker, sem fundo, sem padding e sem esticar; a imagem mantém o aspecto
-   natural (o box quadrado fixo 168×168 com object-fit:contain criava faixas
-   vazias escuras ao redor de stickers retangulares).
-   À PROVA DE TEMA: os seletores abaixo têm especificidade (0,3,0)/(0,4,0),
-   maior que qualquer override de tema [data-theme="x"] .msg-me/.msg-them
-   (0,2,0), e usam !important em tudo — nenhum tema consegue recolocar
-   fundo, borda ou sombra na bolha do sticker. */
-.msg-bubble.msg-me.sticker-bubble,.msg-bubble.msg-them.sticker-bubble,
-[data-theme] .msg-bubble.msg-me.sticker-bubble,[data-theme] .msg-bubble.msg-them.sticker-bubble{background:transparent!important;background-image:none!important;border:none!important;border-radius:0!important;box-shadow:none!important;padding:2px!important;overflow:visible!important;width:fit-content!important;max-width:min(200px,78%)!important;}
-.sticker-bubble .msg-meta-sticker{font-size:10px;font-weight:600;color:var(--text3)!important;margin-top:3px;display:flex;align-items:center;gap:3px;}
-/* A imagem é limitada PELA BOLHA (max-width:100%), nunca por um valor fixo
-   solto — o limite de 200px agora é da bolha (max-width:min(200px,78%)),
-   então a imagem nunca ultrapassa a largura da bolha em nenhuma tela. */
-.stk-send-img{width:auto;height:auto;max-width:100%!important;max-height:220px;object-fit:contain;filter:drop-shadow(0 3px 12px rgba(0,0,0,.55));display:block;border-radius:4px;cursor:pointer;}
-.stk-send-e{font-size:120px;line-height:1;display:block;user-select:none;filter:drop-shadow(0 2px 10px rgba(0,0,0,.4));text-align:center;max-width:100%!important;}
-.sticker-bubble .dm-stk-wrap{max-width:100%!important;max-height:220px!important;}
+/* Sticker bubble in chat - no background */
+.sticker-bubble{background:transparent!important;border:none!important;box-shadow:none!important;padding:2px!important;overflow:visible!important;width:fit-content!important;max-width:75%!important;}
+.sticker-bubble .msg-meta-sticker{font-size:10px;font-weight:600;color:rgba(255,255,255,.45);margin-top:3px;display:flex;align-items:center;gap:3px;}
+.stk-send-img{width:140px;height:140px;max-width:100%;object-fit:contain;filter:drop-shadow(0 3px 12px rgba(0,0,0,.55));display:block;border-radius:4px;cursor:pointer;}
+.stk-send-e{font-size:120px;line-height:1;display:block;user-select:none;filter:drop-shadow(0 2px 10px rgba(0,0,0,.4));text-align:center;width:168px;max-width:100%;}
 /* Sticker info sheet */
 #sticker-info-sheet{position:fixed;inset:0;z-index:5500;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;}
 #sticker-info-sheet.open{display:flex;}
@@ -580,8 +560,8 @@ img[src=""]{display:none;}
 /* ===== NOITE THEME ===== */
 #stars-canvas{position:fixed;inset:0;pointer-events:none;z-index:0;display:none;}
 [data-theme="noite"] #stars-canvas{display:block;}
-[data-theme="noite"] .msg-me{background:linear-gradient(135deg,rgba(150,28,26,.92),rgba(88,16,15,.92))!important;border:1px solid rgba(255,82,82,.42)!important;color:#fff!important;box-shadow:0 4px 16px rgba(0,0,0,.55),0 0 18px rgba(229,57,53,.2)!important;}
-[data-theme="noite"] .msg-them{background:rgba(42,42,56,.88)!important;border:1px solid rgba(255,255,255,.15)!important;box-shadow:0 4px 16px rgba(0,0,0,.5)!important;}
+[data-theme="noite"] .msg-me{background:rgba(20,20,20,.82)!important;border:1px solid rgba(255,255,255,.18)!important;color:#f0f0f0!important;}
+[data-theme="noite"] .msg-them{background:rgba(10,10,10,.72)!important;border:1px solid rgba(255,255,255,.09)!important;}
 [data-theme="noite"] #call-overlay{background:linear-gradient(160deg,#000005,#040408)!important;}
 [data-theme="noite"] #bottom-nav{background:rgba(2,2,8,.97)!important;}
 [data-theme="noite"] .ctx-menu,[data-theme="noite"] .reactions-row{background:rgba(4,4,12,.97)!important;}
@@ -676,20 +656,20 @@ img[src=""]{display:none;}
 
 <!-- CHAT ROOM -->
 <div id="chat-room">
-  <header class="glass safe-t" style="background:rgba(22,22,26,.97);border-bottom:1px solid rgba(255,255,255,.09);flex-shrink:0;">
-    <div style="display:flex;align-items:center;padding:10px 8px;gap:2px;">
+  <header class="glass safe-t" style="background:rgba(9,9,9,.95);border-bottom:1px solid var(--border);flex-shrink:0;">
+    <div style="display:flex;align-items:center;padding:8px;gap:2px;">
       <button onclick="closeChat()" style="padding:8px;color:var(--red);background:none;border:none;cursor:pointer;flex-shrink:0;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;">
         <svg style="width:28px;height:28px;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M15 19l-7-7 7-7"/></svg>
       </button>
       <div style="flex:1;display:flex;align-items:center;gap:10px;cursor:pointer;overflow:hidden;" onclick="isGroupChat?viewGroupInfo():viewProfile()">
-        <div style="position:relative;flex-shrink:0;width:48px;height:48px;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#2a2a2a,#1a1a1a);">
-          <img id="chat_avatar" style="width:48px;height:48px;border-radius:50%;object-fit:cover;border:2px solid var(--border);background:transparent;display:block;" src="" draggable="false" oncontextmenu="return false" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
-          <div id="chat_avatar_fallback" class="av-fb" style="width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#2a2a2a,#1a1a1a);display:flex;align-items:center;justify-content:center;position:absolute;inset:0;"></div>
+        <div style="position:relative;flex-shrink:0;width:42px;height:42px;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#2a2a2a,#1a1a1a);">
+          <img id="chat_avatar" style="width:42px;height:42px;border-radius:50%;object-fit:cover;border:2px solid var(--border);background:transparent;display:block;" src="" draggable="false" oncontextmenu="return false" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">
+          <div id="chat_avatar_fallback" class="av-fb" style="width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,#2a2a2a,#1a1a1a);display:flex;align-items:center;justify-content:center;position:absolute;inset:0;"></div>
           <div id="chat_online_dot" class="online-dot hidden" style="position:absolute;bottom:0;right:0;z-index:3;"></div>
         </div>
         <div style="overflow:hidden;">
           <div style="display:flex;align-items:center;gap:4px;">
-            <h3 id="chat_name" style="font-weight:800;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></h3>
+            <h3 id="chat_name" style="font-weight:800;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></h3>
             <span id="chat_verified_badge" class="hidden"></span>
           </div>
           <span id="chat_status" style="font-size:12px;font-weight:600;color:var(--text3);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></span>
@@ -703,7 +683,7 @@ img[src=""]{display:none;}
       </div>
     </div>
   </header>
-  <div id="msg-container" style="flex:1;overflow-y:auto;overflow-x:hidden;padding:16px 14px;display:flex;flex-direction:column;gap:2px;background-size:cover;background-position:center;"></div>
+  <div id="msg-container" style="flex:1;overflow-y:auto;overflow-x:hidden;padding:10px 12px;display:flex;flex-direction:column;gap:1px;background-size:cover;background-position:center;"></div>
   <div id="group-closed-bar" class="hidden" style="background:var(--bg2);border-top:1px solid var(--border);padding:14px;text-align:center;flex-shrink:0;">
     <p style="font-size:13px;font-weight:600;color:var(--text3);">&#128274; Grupo fechado — apenas admins podem enviar mensagens</p>
   </div>
@@ -738,32 +718,32 @@ img[src=""]{display:none;}
     </div>
   </div>
 
-  <div id="input-bar" class="glass safe-b" style="background:rgba(20,20,24,.97);border-top:1px solid rgba(255,255,255,.09);padding:12px 12px;display:flex;align-items:flex-end;gap:8px;flex-shrink:0;">
+  <div id="input-bar" class="glass safe-b" style="background:rgba(9,9,9,.96);border-top:1px solid var(--border);padding:8px 10px;display:flex;align-items:flex-end;gap:6px;flex-shrink:0;">
     <!-- Normal input (hidden while recording) -->
-     <button id="btn-attach-media" onclick="toggleAttachmentMenu(event)" title="Anexar" style="width:52px;height:52px;flex-shrink:0;color:var(--text3);background:var(--bg4);border:1px solid var(--border);cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:manipulation;border-radius:50%;">
+     <button id="btn-attach-media" onclick="toggleAttachmentMenu(event)" title="Anexar" style="width:44px;height:44px;flex-shrink:0;color:var(--text3);background:none;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:manipulation;border-radius:50%;">
       <svg style="width:26px;height:26px;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"/></svg>
     </button>
-    <div id="textarea-wrap-outer" style="flex:1;min-width:0;background:var(--bg4);border-radius:26px;border:1px solid rgba(var(--red-rgb),.28);padding:0 2px 0 18px;display:flex;align-items:center;min-height:52px;gap:0;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.3);">
+    <div id="textarea-wrap-outer" style="flex:1;min-width:0;background:var(--bg3);border-radius:22px;border:1px solid var(--border);padding:0 2px 0 14px;display:flex;align-items:center;min-height:44px;gap:0;overflow:hidden;">
       <textarea id="chat-input" placeholder="Mensagem..." rows="1" enterkeyhint="enter" autocomplete="off" autocorrect="off" spellcheck="false" style="background:transparent;outline:none;color:var(--text);font-size:16px;flex:1;min-width:0;width:0;max-height:120px;resize:none;line-height:1.45;border:none;-webkit-user-select:text;user-select:text;padding:10px 0;" oninput="onChatInput(this)" onkeydown="if(event.key==='Enter'){if(event.ctrlKey||event.metaKey){event.preventDefault();sendMsg();}else{event.stopPropagation();}}"></textarea>
-      <button id="btn-emoji" onclick="toggleEmojiPicker()" style="width:52px;height:52px;flex-shrink:0;color:var(--text3);background:none;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:manipulation;border-radius:50%;transition:color .15s;" title="Emojis e Figurinhas">
+      <button id="btn-emoji" onclick="toggleEmojiPicker()" style="width:44px;height:44px;flex-shrink:0;color:var(--text3);background:none;border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:manipulation;border-radius:50%;transition:color .15s;" title="Emojis e Figurinhas">
         <svg style="width:23px;height:23px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9" stroke-linecap="round" stroke-width="2.5"/><line x1="15" y1="9" x2="15.01" y2="9" stroke-linecap="round" stroke-width="2.5"/></svg>
       </button>
     </div>
     <!-- Recording bar (shown while recording) -->
     <div id="rec-bar" style="display:none;flex:1;align-items:center;gap:10px;">
-      <button onclick="cancelRecording()" title="Cancelar" style="width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.1);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.7);flex-shrink:0;touch-action:manipulation;font-size:20px;transition:background .15s;" ontouchstart="this.style.background='rgba(255,255,255,.2)'" ontouchend="this.style.background='rgba(255,255,255,.1)'">✕</button>
-      <div style="flex:1;background:var(--bg4);border-radius:26px;border:1px solid var(--border);padding:10px 16px;display:flex;align-items:center;gap:10px;min-height:52px;">
+      <button onclick="cancelRecording()" title="Cancelar" style="width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.1);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.7);flex-shrink:0;touch-action:manipulation;font-size:20px;transition:background .15s;" ontouchstart="this.style.background='rgba(255,255,255,.2)'" ontouchend="this.style.background='rgba(255,255,255,.1)'">✕</button>
+      <div style="flex:1;background:var(--bg3);border-radius:22px;border:1px solid var(--border);padding:10px 16px;display:flex;align-items:center;gap:10px;min-height:44px;">
         <span class="rec-dot"></span>
         <span id="rec-timer" style="font-size:15px;font-weight:700;color:var(--text);min-width:36px;letter-spacing:.5px;">0:00</span>
       </div>
-      <button onclick="sendRecording()" title="Enviar" style="width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,var(--red),#b71c1c);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;touch-action:manipulation;box-shadow:0 6px 20px rgba(var(--red-rgb),.5);">
+      <button onclick="sendRecording()" title="Enviar" style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--red),#b71c1c);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;touch-action:manipulation;box-shadow:0 4px 16px rgba(var(--red-rgb),.4);">
         <svg style="width:22px;height:22px;color:#fff;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
       </button>
     </div>
-    <button id="btn-send" onclick="sendMsg()" class="hidden" style="width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,var(--red),#b71c1c);display:flex;align-items:center;justify-content:center;border:none;cursor:pointer;flex-shrink:0;box-shadow:0 4px 16px rgba(var(--red-rgb),.55);transition:transform .15s;touch-action:manipulation;" ontouchstart="this.style.transform='scale(.9)'" ontouchend="this.style.transform='scale(1)'" onmousedown="this.style.transform='scale(.9)'" onmouseup="this.style.transform='scale(1)'">
+    <button id="btn-send" onclick="sendMsg()" class="hidden" style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--red),#b71c1c);display:flex;align-items:center;justify-content:center;border:none;cursor:pointer;flex-shrink:0;transition:transform .15s;touch-action:manipulation;" ontouchstart="this.style.transform='scale(.9)'" ontouchend="this.style.transform='scale(1)'" onmousedown="this.style.transform='scale(.9)'" onmouseup="this.style.transform='scale(1)'">
       <svg style="width:20px;height:20px;color:#fff;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
     </button>
-    <button id="btn-audio" onclick="startRecording()" style="width:52px;height:52px;border-radius:50%;background:var(--bg4);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;color:var(--text3);transition:all .2s;touch-action:manipulation;">
+    <button id="btn-audio" onclick="startRecording()" style="width:44px;height:44px;border-radius:50%;background:var(--bg3);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;color:var(--text3);transition:all .2s;touch-action:manipulation;">
       <svg style="width:22px;height:22px;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
     </button>
   </div>
@@ -1698,26 +1678,6 @@ function showToast(msg,type='info'){
 }
 function formatTime(ts){if(!ts)return '';const d=new Date(ts);return d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});}
 function formatDate(ts){if(!ts)return '';const d=new Date(ts),n=new Date();const diff=n-d;if(diff<60000)return 'agora';if(diff<3600000)return Math.floor(diff/60000)+'m';if(diff<86400000)return formatTime(ts);if(diff<604800000)return d.toLocaleDateString('pt-BR',{weekday:'short'});return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});}
-// ====== CHIP DE DATA (Material 3) — uma pílula por dia na lista de mensagens ======
-let _lastMsgDay='';
-function _msgDayKey(ts){const d=new Date(ts||Date.now());return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();}
-function _formatChatDay(ts){
-  const d=new Date(ts||Date.now()),n=new Date();
-  const _dayStart=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();
-  const diffDays=Math.round((_dayStart(n)-_dayStart(d))/86400000);
-  if(diffDays<=0)return 'Hoje';
-  if(diffDays===1)return 'Ontem';
-  return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'short',year:'numeric'});
-}
-function _maybeDateChip(ts){
-  const k=_msgDayKey(ts);
-  if(k===_lastMsgDay)return null;
-  _lastMsgDay=k;
-  const chip=document.createElement('div');
-  chip.className='msg-date-chip';
-  chip.textContent=_formatChatDay(ts);
-  return chip;
-}
 function formatSeen(ts){if(!ts)return '';const d=new Date(ts);return d.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}
 function formatAudioTime(s){s=Math.round(s||0);return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
 function formatFileSize(bytes){
@@ -2875,7 +2835,6 @@ async function openChat(contact){
   const cont=document.getElementById('msg-container');
   cont.innerHTML='';
   _lastDMMsg={isMe:null,wrap:null,t:0};
-  _lastMsgDay='';
   msgs.forEach(m=>addMsg(m,true));
   cont.scrollTop=cont.scrollHeight;
   if(settings.readReceipts!==false)socket.emit('mark_read',{s:contact,r:me});
@@ -2916,7 +2875,6 @@ async function openGroupChat(groupId){
   const cont=document.getElementById('msg-container');
   cont.innerHTML='';
   _lastGrpMsg={who:null,wrap:null,t:0};
-  _lastMsgDay='';
   msgs.forEach(m=>addGroupMsg(m,true));
   cont.scrollTop=cont.scrollHeight;
 }
@@ -3187,7 +3145,7 @@ function addMsg(msg,skipScroll=false){
   const isMe=msg.s===me;
   const wrap=document.createElement('div');
   wrap.id='msg-'+msg.id;
-  wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:7px 0;position:relative;`;
+  wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:2px 0;position:relative;`;
   if(isMe)wrap.classList.add('msg-wrap-me');
 
   const bubble=document.createElement('div');
@@ -3198,7 +3156,7 @@ function addMsg(msg,skipScroll=false){
     const pb=_lastDMMsg.wrap.querySelector('.msg-bubble');
     if(pb)pb.classList.add('grp-bot');
     bubble.classList.add('grp-top');
-    wrap.style.marginTop='2px';
+    wrap.style.marginTop='1px';
   }
   _lastDMMsg={isMe,wrap,t:_now};
 
@@ -3375,7 +3333,7 @@ function addMsg(msg,skipScroll=false){
       stickerEl=document.createElement('img');
       stickerEl.className='stk-send-img';
       stickerEl.src=mediaUrl(src);stickerEl.alt='Sticker';stickerEl.draggable=false;
-      stickerEl.onerror=function(){this.style.cssText='max-width:100%;max-height:220px;width:auto;height:auto;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
+      stickerEl.onerror=function(){this.style.cssText='width:140px;height:140px;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
       stickerEl.addEventListener('contextmenu',e=>e.preventDefault());
     }
     _addStickerChatPress(stickerEl,src);
@@ -3413,7 +3371,6 @@ function addMsg(msg,skipScroll=false){
     tick.style.color=msg.status>=2?'#7bd3fc':'rgba(255,255,255,.4)';
     meta.appendChild(tick);
   }
-  if(msg.type==='sticker')meta.classList.add('msg-meta-sticker');
   bubble.appendChild(meta);
 
   wrap.appendChild(bubble);
@@ -3428,8 +3385,6 @@ function addMsg(msg,skipScroll=false){
   wrap.addEventListener('pointerup',msgPressEnd);
   wrap.addEventListener('pointercancel',msgPressEnd);}
 
-  const _dc=_maybeDateChip(_now);
-  if(_dc)document.getElementById('msg-container').appendChild(_dc);
   document.getElementById('msg-container').appendChild(wrap);
   if(!skipScroll)document.getElementById('msg-container').scrollTop=9e9;
 }
@@ -3471,7 +3426,7 @@ function addGroupMsg(msg,skipScroll=false){
   const _isGrp=_lastGrpMsg.wrap&&_lastGrpMsg.who===_grpWho&&(_now-_lastGrpMsg.t)<_GRP_WINDOW;
   const wrap=document.createElement('div');
   wrap.id='msg-'+msg.id;
-  wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:${_isGrp?'1px':'3px'} 0;position:relative;`;
+  wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:${_isGrp?'1px':'2px'} 0;position:relative;`;
   if(isMe)wrap.classList.add('msg-wrap-me');
 
   if(!isMe){
@@ -3573,8 +3528,6 @@ function addGroupMsg(msg,skipScroll=false){
   wrap.addEventListener('pointerup',msgPressEnd);
   wrap.addEventListener('pointercancel',msgPressEnd);}
 
-  const _dc2=_maybeDateChip(_now);
-  if(_dc2)document.getElementById('msg-container').appendChild(_dc2);
   document.getElementById('msg-container').appendChild(wrap);
   if(!skipScroll)document.getElementById('msg-container').scrollTop=9e9;
 }
@@ -3628,7 +3581,7 @@ function _fillGroupBubble(bubble,msg){
       stickerEl2=document.createElement('span');stickerEl2.className='stk-send-e';stickerEl2.textContent=src;
     }else{
       stickerEl2=document.createElement('img');stickerEl2.className='stk-send-img';stickerEl2.src=mediaUrl(src);stickerEl2.alt='Sticker';stickerEl2.draggable=false;
-      stickerEl2.onerror=function(){this.style.cssText='max-width:100%;max-height:220px;width:auto;height:auto;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
+      stickerEl2.onerror=function(){this.style.cssText='width:140px;height:140px;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
       stickerEl2.addEventListener('contextmenu',e=>e.preventDefault());
     }
     _addStickerChatPress(stickerEl2,src);
@@ -3657,7 +3610,6 @@ function _fillGroupBubble(bubble,msg){
     tick.style.color='rgba(255,255,255,.4)';
     meta.appendChild(tick);
   }
-  if(msg.type==='sticker')meta.classList.add('msg-meta-sticker');
   bubble.appendChild(meta);
 }
 
