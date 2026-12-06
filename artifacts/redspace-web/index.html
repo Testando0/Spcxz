@@ -1613,6 +1613,10 @@ img[src=""]{display:none;}
   </div>
 </div>
 
+<!-- Capacitor core carregado pelo próprio app (não só pela injeção nativa):
+     garante window.Capacitor.registerPlugin mesmo se a ponte nativa não
+     injetar o runtime. O arquivo é o dist/capacitor.js do @capacitor/core. -->
+<script src="capacitor.js"></script>
 <script>
 // ====== GLOBALS ======
 // ====== API BASE (web vs. app Android) ======
