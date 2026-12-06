@@ -8195,6 +8195,53 @@ window.onload=function(){
     if(e.key==='Escape'){closeContextMenu();closeLightbox();}
     if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&document.activeElement===document.getElementById('chat-input')){e.preventDefault();sendMsg();}
   });
+  // Sem service worker dentro do shell Capacitor (push web não se aplica ao APK).
+  if('serviceWorker' in navigator&&!window.Capacitor){
+    navigator.serviceWorker.register('/sw.js').then(reg=>{
+      window._swReg=reg;
+      navigator.serviceWorker.addEventListener('message',ev=>{
+        if(ev.data?.type==='notif_click'&&ev.data.url)window.location.href=ev.data.url;
+        if(ev.data?.type==='push_resubscribe'&&me)setupPushNotifications(me);
+      });
+      // If user is already logged in (auto-login), subscribe right away
+      if(me)setupPushNotifications(me);
+    }).catch(()=>{});
+  }
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',function(){
+      var kh=Math.max(0,Math.round(window.innerHeight-window.visualViewport.height));
+      var cs=document.getElementById('caption-sheet');
+      if(cs&&cs.style.display!=='none')cs.style.paddingBottom=kh>80?kh+'px':'';
+      var sv=document.getElementById('story-viewer');
+      if(sv&&sv.style.display!=='none'){
+        // Pin the viewer to the visual viewport. On browsers that keep the
+        // layout viewport behind the keyboard, this prevents a blank gap
+        // between the reply field and the keyboard.
+        if(kh>80){
+          sv.style.height=window.visualViewport.height+'px';
+          sv.style.top=window.visualViewport.offsetTop+'px';
+          sv.style.bottom='auto';
+        }else{
+          sv.style.height='';
+          sv.style.top='';
+          sv.style.bottom='';
+        }
+        sv.style.paddingBottom='';
+      }
+      var ib=document.getElementById('input-bar');
+      if(ib)ib.style.paddingBottom=kh>80?kh+'px':'';
+      // Resize create-story-modal to stay above keyboard (fallback for browsers without dvh support)
+      var csm=document.getElementById('create-story-modal');
+      if(csm&&csm.style.display!=='none'){
+        csm.style.height=window.visualViewport.height+'px';
+        csm.style.top=window.visualViewport.offsetTop+'px';
+      }else if(csm&&csm.style.height){
+        csm.style.height='';csm.style.top='';
+      }
+    });
+  }
+};
+
   // ── Push Notifications helpers ──────────────────────────────────────────
   function urlBase64ToUint8Array(b64){
     const pad='='.repeat((4-b64.length%4)%4);
@@ -8299,53 +8346,6 @@ window.onload=function(){
       if(fromUserGesture)throw err;
     }
   }
-
-  // Sem service worker dentro do shell Capacitor (push web não se aplica ao APK).
-  if('serviceWorker' in navigator&&!window.Capacitor){
-    navigator.serviceWorker.register('/sw.js').then(reg=>{
-      window._swReg=reg;
-      navigator.serviceWorker.addEventListener('message',ev=>{
-        if(ev.data?.type==='notif_click'&&ev.data.url)window.location.href=ev.data.url;
-        if(ev.data?.type==='push_resubscribe'&&me)setupPushNotifications(me);
-      });
-      // If user is already logged in (auto-login), subscribe right away
-      if(me)setupPushNotifications(me);
-    }).catch(()=>{});
-  }
-  if(window.visualViewport){
-    window.visualViewport.addEventListener('resize',function(){
-      var kh=Math.max(0,Math.round(window.innerHeight-window.visualViewport.height));
-      var cs=document.getElementById('caption-sheet');
-      if(cs&&cs.style.display!=='none')cs.style.paddingBottom=kh>80?kh+'px':'';
-      var sv=document.getElementById('story-viewer');
-      if(sv&&sv.style.display!=='none'){
-        // Pin the viewer to the visual viewport. On browsers that keep the
-        // layout viewport behind the keyboard, this prevents a blank gap
-        // between the reply field and the keyboard.
-        if(kh>80){
-          sv.style.height=window.visualViewport.height+'px';
-          sv.style.top=window.visualViewport.offsetTop+'px';
-          sv.style.bottom='auto';
-        }else{
-          sv.style.height='';
-          sv.style.top='';
-          sv.style.bottom='';
-        }
-        sv.style.paddingBottom='';
-      }
-      var ib=document.getElementById('input-bar');
-      if(ib)ib.style.paddingBottom=kh>80?kh+'px':'';
-      // Resize create-story-modal to stay above keyboard (fallback for browsers without dvh support)
-      var csm=document.getElementById('create-story-modal');
-      if(csm&&csm.style.display!=='none'){
-        csm.style.height=window.visualViewport.height+'px';
-        csm.style.top=window.visualViewport.offsetTop+'px';
-      }else if(csm&&csm.style.height){
-        csm.style.height='';csm.style.top='';
-      }
-    });
-  }
-};
 </script>
 </body>
 </html>
