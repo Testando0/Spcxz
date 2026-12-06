@@ -1877,6 +1877,8 @@ Preste atenção para não confundir personagens quando o usuário te chamar par
 // Remove markdown formatting from AI responses
 function stripMarkdown(text: string): string {
   return text
+    .replace(/<(thought|think)>[\s\S]*?<\/(thought|think)>/gi, "") // reasoning blocks (Gemma) — o pensamento do modelo nunca aparece no chat
+    .replace(/<(thought|think)>[\s\S]*$/gi, "") // bloco de raciocínio sem fechar
     .replace(/\*{1,3}([^*\n]+)\*{1,3}/g, "$1")   // **bold**, *italic*, ***both***
     .replace(/_{1,2}([^_\n]+)_{1,2}/g, "$1")       // _italic_, __bold__
     .replace(/^#{1,6}\s+/gm, "")                    // ### headings
@@ -1972,7 +1974,7 @@ async function _kuromiMistralRequest(
 
       if (res.ok) {
         const data = await res.json() as any;
-        return stripMarkdown(data?.choices?.[0]?.message?.content?.trim() || "Não consegui processar agora. 🤖");
+        return stripMarkdown(data?.choices?.[0]?.message?.content?.trim() || "Não consegui processar agora. 🤖") || "Não consegui processar agora. 🤖";
       }
 
       const responseText = await res.text();
