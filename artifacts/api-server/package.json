@@ -18,6 +18,7 @@
     "bcryptjs": "^3.0.3",
     "boolstring": "^2.0.1",
     "cheerio": "^1.2.0",
+    "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dasu": "^0.4.3",

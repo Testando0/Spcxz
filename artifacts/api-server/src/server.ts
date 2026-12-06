@@ -13,6 +13,7 @@ import webpush from "web-push";
 import admin from "firebase-admin";
 import ytSearch from "yt-search";
 import { Ytdl, Quality, chooseFormat } from "@distube/ytdl-core";
+import { v2 as cloudinary } from "cloudinary";
 
 interface AdminUser {
   username: string;
@@ -1301,6 +1302,50 @@ const broadcastUserStatus = (username: string, isOnline: boolean, lastSeen: stri
   });
 };
 
+// ── Cloudinary (armazenamento permanente de mídia, plano grátis 25 GB) ──────
+// Ativo só quando as 3 env vars existem; sem elas, o upload segue o fluxo
+// atual (disco local) sem quebrar.
+const _cloudinaryConfigured = Boolean(
+  process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET,
+);
+if (_cloudinaryConfigured) {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET,
+    secure: true,
+  });
+}
+
+function _cloudinaryResourceType(mimeType: string): "image" | "video" | "raw" {
+  if (mimeType.startsWith("image/")) return "image";
+  if (mimeType.startsWith("video/") || mimeType.startsWith("audio/")) return "video";
+  return "raw";
+}
+
+async function _uploadToCloudinary(buf: Buffer, subDir: string, filename: string, mimeType: string): Promise<string> {
+  if (!_cloudinaryConfigured) return "";
+  try {
+    const publicId = filename.replace(/\.[^.]*$/, "");
+    const result = await new Promise<any>((resolve, reject) => {
+      const stream = cloudinary.uploader.upload_stream(
+        {
+          folder: subDir,
+          public_id: publicId,
+          resource_type: _cloudinaryResourceType(mimeType),
+          timeout: 120000,
+        },
+        (err: any, res: any) => (err ? reject(err) : resolve(res)),
+      );
+      stream.end(buf);
+    });
+    return result?.secure_url || "";
+  } catch (e: any) {
+    console.error("[Cloudinary] upload falhou:", e?.message || e);
+    return "";
+  }
+}
+
 // ASYNC: awaits GCS upload so the file is ALWAYS in cloud before path is stored in DB
 async function saveBase64File(base64Data: string, subDir: string, prefix: string): Promise<string> {
   if (!base64Data || typeof base64Data !== "string" || !base64Data.includes(";base64,")) return "";
@@ -1333,6 +1378,10 @@ async function saveBase64File(base64Data: string, subDir: string, prefix: string
     fs.writeFileSync(path.join(dirPath, filename), buf);
     // AWAITED upload — guaranteed to be in GCS before path is returned
     await gcsUploadWithRetry(buf, `${subDir}/${filename}`, mimeType, 5, path.join(dirPath, filename));
+    // Cloudinary: armazenamento permanente (25 GB grátis). Se falhar, cai
+    // para o caminho local de sempre — o upload nunca quebra por causa dele.
+    const cloudUrl = await _uploadToCloudinary(buf, subDir, filename, mimeType);
+    if (cloudUrl) return cloudUrl;
     return `/${subDir}/${filename}`;
   } catch (e) {
     console.error("Save File Error:", e);
