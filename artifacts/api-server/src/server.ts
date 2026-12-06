@@ -800,7 +800,9 @@ async function sendPushToUser(username: string, payload: object): Promise<{ sent
           type: String(p.type || "message"),
           tag,
           url: String(p.url || "/"),
-          from: String(p.from || ""),
+          // "from" é chave reservada no data payload do FCM — o Firebase
+          // rejeita a mensagem inteira (messaging/invalid-argument).
+          sender: String(p.from || ""),
           conversationType,
           conversationId,
         };
