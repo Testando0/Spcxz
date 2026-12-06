@@ -62,8 +62,8 @@ img,video{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 /* ===== CHAT — MATERIAL 3 (chips de data, ticks, mídia, header, input) ===== */
 .msg-date-chip{align-self:center;background:rgba(var(--red-rgb),.16);border:1px solid rgba(var(--red-rgb),.38);color:var(--red2);font-size:12.5px;font-weight:800;padding:7px 18px;border-radius:999px;margin:12px auto 8px;box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap;max-width:88%;overflow:hidden;text-overflow:ellipsis;}
 .msg-tick{font-size:11px;letter-spacing:-1px;}
-.msg-bubble:has(>img),.msg-bubble:has(>video){padding:6px;}
-.msg-bubble:has(>img) img,.msg-bubble:has(>video) video{border-radius:18px;}
+.msg-bubble:not(.sticker-bubble):has(>img),.msg-bubble:not(.sticker-bubble):has(>video){padding:6px;}
+.msg-bubble:not(.sticker-bubble):has(>img) img,.msg-bubble:not(.sticker-bubble):has(>video) video{border-radius:18px;}
 #chat-room>header{box-shadow:0 6px 24px rgba(0,0,0,.55);}
 #textarea-wrap-outer:focus-within{border-color:rgba(var(--red-rgb),.7);box-shadow:0 0 0 2px rgba(var(--red-rgb),.3),0 4px 16px rgba(0,0,0,.35);}
 #input-bar{box-shadow:0 -6px 24px rgba(0,0,0,.5);}
@@ -426,11 +426,20 @@ img[src=""]{display:none;}
 /* Sticker bubble in chat — sem bolha (estilo WhatsApp/Telegram): a bolha abraça
    o sticker, sem fundo, sem padding e sem esticar; a imagem mantém o aspecto
    natural (o box quadrado fixo 168×168 com object-fit:contain criava faixas
-   vazias escuras ao redor de stickers retangulares). */
-.sticker-bubble{background:transparent!important;border:none!important;box-shadow:none!important;padding:2px!important;overflow:visible!important;width:fit-content!important;max-width:75%!important;}
+   vazias escuras ao redor de stickers retangulares).
+   À PROVA DE TEMA: os seletores abaixo têm especificidade (0,3,0)/(0,4,0),
+   maior que qualquer override de tema [data-theme="x"] .msg-me/.msg-them
+   (0,2,0), e usam !important em tudo — nenhum tema consegue recolocar
+   fundo, borda ou sombra na bolha do sticker. */
+.msg-bubble.msg-me.sticker-bubble,.msg-bubble.msg-them.sticker-bubble,
+[data-theme] .msg-bubble.msg-me.sticker-bubble,[data-theme] .msg-bubble.msg-them.sticker-bubble{background:transparent!important;background-image:none!important;border:none!important;border-radius:0!important;box-shadow:none!important;padding:2px!important;overflow:visible!important;width:fit-content!important;max-width:min(200px,78%)!important;}
 .sticker-bubble .msg-meta-sticker{font-size:10px;font-weight:600;color:var(--text3)!important;margin-top:3px;display:flex;align-items:center;gap:3px;}
-.stk-send-img{width:auto;height:auto;max-width:200px;max-height:220px;object-fit:contain;filter:drop-shadow(0 3px 12px rgba(0,0,0,.55));display:block;border-radius:4px;cursor:pointer;}
-.stk-send-e{font-size:120px;line-height:1;display:block;user-select:none;filter:drop-shadow(0 2px 10px rgba(0,0,0,.4));text-align:center;max-width:200px;}
+/* A imagem é limitada PELA BOLHA (max-width:100%), nunca por um valor fixo
+   solto — o limite de 200px agora é da bolha (max-width:min(200px,78%)),
+   então a imagem nunca ultrapassa a largura da bolha em nenhuma tela. */
+.stk-send-img{width:auto;height:auto;max-width:100%!important;max-height:220px;object-fit:contain;filter:drop-shadow(0 3px 12px rgba(0,0,0,.55));display:block;border-radius:4px;cursor:pointer;}
+.stk-send-e{font-size:120px;line-height:1;display:block;user-select:none;filter:drop-shadow(0 2px 10px rgba(0,0,0,.4));text-align:center;max-width:100%!important;}
+.sticker-bubble .dm-stk-wrap{max-width:100%!important;max-height:220px!important;}
 /* Sticker info sheet */
 #sticker-info-sheet{position:fixed;inset:0;z-index:5500;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;}
 #sticker-info-sheet.open{display:flex;}
@@ -3366,7 +3375,7 @@ function addMsg(msg,skipScroll=false){
       stickerEl=document.createElement('img');
       stickerEl.className='stk-send-img';
       stickerEl.src=mediaUrl(src);stickerEl.alt='Sticker';stickerEl.draggable=false;
-      stickerEl.onerror=function(){this.style.cssText='max-width:200px;max-height:220px;width:auto;height:auto;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
+      stickerEl.onerror=function(){this.style.cssText='max-width:100%;max-height:220px;width:auto;height:auto;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
       stickerEl.addEventListener('contextmenu',e=>e.preventDefault());
     }
     _addStickerChatPress(stickerEl,src);
@@ -3619,7 +3628,7 @@ function _fillGroupBubble(bubble,msg){
       stickerEl2=document.createElement('span');stickerEl2.className='stk-send-e';stickerEl2.textContent=src;
     }else{
       stickerEl2=document.createElement('img');stickerEl2.className='stk-send-img';stickerEl2.src=mediaUrl(src);stickerEl2.alt='Sticker';stickerEl2.draggable=false;
-      stickerEl2.onerror=function(){this.style.cssText='max-width:200px;max-height:220px;width:auto;height:auto;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
+      stickerEl2.onerror=function(){this.style.cssText='max-width:100%;max-height:220px;width:auto;height:auto;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
       stickerEl2.addEventListener('contextmenu',e=>e.preventDefault());
     }
     _addStickerChatPress(stickerEl2,src);
