@@ -4626,7 +4626,11 @@ async function refreshNotifUI(){
   // APK (Capacitor): o status vem do token FCM registrado no servidor.
   if(_isNativeApp()){
     try{
-      const r=await fetch('/api/push/status',{headers:{'x-username':me||''}});
+      // Nunca travar em "Verificando...": se o servidor demorar, aborta
+      // e cai para o check de permissão abaixo.
+      const ctl=new AbortController();const _to=setTimeout(()=>ctl.abort(),8000);
+      const r=await fetch('/api/push/status',{headers:{'x-username':me||''},signal:ctl.signal});
+      clearTimeout(_to);
       const d=await r.json();
       if(d.fcmTokens>0){
         lbl.textContent='Ativas — '+d.fcmTokens+' dispositivo(s)';
@@ -4637,7 +4641,7 @@ async function refreshNotifUI(){
     // Sem token: respeita a permissão do sistema.
     try{
       const PN=_fcmPlugin();
-      const perm=PN?await PN.checkPermissions():{receive:'prompt'};
+      const perm=PN?await _fcmTimeout(PN.checkPermissions(),8000,'Verificar permissão'):{receive:'prompt'};
       if(perm.receive==='denied'){
         lbl.textContent='Bloqueado — libere nas configurações do Android';
         tog.classList.remove('on');if(testRow)testRow.style.display='none';return;
@@ -4749,10 +4753,14 @@ async function handleNotifToggle(){
       refreshNotifUI();return;
     }
     try{
+      showToast('Ativando notificações…','info');
       await setupFcmPushNotifications(me,true);
-      const perm=await PN.checkPermissions();
-      if(perm.receive==='granted')showToast('🔔 Notificações ativadas!','success');
-      else showToast('Permissão negada','error');
+      if(window._fcmToken){showToast('🔔 Notificações ativadas!','success');}
+      else{
+        const perm=await PN.checkPermissions();
+        if(perm.receive==='granted')showToast('Permissão ok, mas o registro do aparelho falhou — tente de novo','error');
+        else showToast('Permissão negada','error');
+      }
     }catch(e){showToast('Erro ao ativar notificações: '+e.message,'error');}
     refreshNotifUI();return;
   }
@@ -8231,10 +8239,15 @@ window.onload=function(){
     try{return !!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());}
     catch(_){return !!window.Capacitor;}
   }
+  // Diagnóstico: nenhuma etapa do push pode travar em silêncio — cada
+  // chamada nativa tem timeout e qualquer falha vira toast visível.
+  function _fcmTimeout(promise,ms,step){
+    return Promise.race([promise,new Promise((_,rej)=>setTimeout(()=>rej(new Error(step+' demorou demais')),ms))]);
+  }
   async function setupFcmPushNotifications(username,fromUserGesture){
     if(!username||!_isNativeApp())return;
     const PN=_fcmPlugin();
-    if(!PN)return;
+    if(!PN){showToast('Push não disponível neste aparelho','error');return;}
     try{
       if(!window._fcmListenersReady){
         window._fcmListenersReady=true;
@@ -8242,11 +8255,12 @@ window.onload=function(){
           // token.value é o token FCM do aparelho
           window._fcmToken=token.value;
           try{
-            await fetch('/api/push/fcm-token',{method:'POST',headers:{'Content-Type':'application/json','x-username':username},body:JSON.stringify({username,token:token.value,platform:'android'})});
-            console.log('[fcm] token registrado para',username);
-          }catch(err){console.error('[fcm] falha ao salvar token:',err);}
+            const r=await fetch('/api/push/fcm-token',{method:'POST',headers:{'Content-Type':'application/json','x-username':username},body:JSON.stringify({username,token:token.value,platform:'android'})});
+            if(!r.ok){const t=await r.text().catch(()=> '');console.error('[fcm] falha ao salvar token:',r.status,t);showToast('Falha ao registrar aparelho no servidor ('+r.status+')','error');}
+            else console.log('[fcm] token registrado para',username);
+          }catch(err){console.error('[fcm] falha ao salvar token:',err);showToast('Falha de rede ao registrar aparelho','error');}
         });
-        PN.addListener('registrationError',(err)=>{console.error('[fcm] registration error:',err);});
+        PN.addListener('registrationError',(err)=>{console.error('[fcm] registration error:',err);showToast('Falha ao registrar push: '+((err&&err.error)||'erro desconhecido'),'error');});
         PN.addListener('pushNotificationReceived',(notification)=>{
           // App aberto: o socket já entrega a mensagem; só avisar com toast
           // quando a conversa da notificação não é a que está na tela.
@@ -8271,15 +8285,18 @@ window.onload=function(){
       // (Android 13+ exige a permissão POST_NOTIFICATIONS; pedir sem gesto
       // pode ser ignorado pelo sistema).
       let perm={receive:'prompt'};
-      try{perm=await PN.checkPermissions();}catch(_){}
+      try{perm=await _fcmTimeout(PN.checkPermissions(),8000,'Verificar permissão');}catch(e){throw new Error('Não consegui verificar a permissão: '+e.message);}
       if(perm.receive!=='granted'){
         if(!fromUserGesture)return;
-        try{perm=await PN.requestPermissions();}catch(_){}
+        try{perm=await _fcmTimeout(PN.requestPermissions(),30000,'Pedir permissão');}catch(e){throw new Error('Não consegui pedir a permissão: '+e.message);}
         if(perm.receive!=='granted')return;
       }
-      await PN.register();
+      await _fcmTimeout(PN.register(),30000,'Registrar push');
     }catch(err){
       console.error('[fcm] setupFcmPushNotifications failed:',err);
+      // Sem gesto do usuário (login/retorno ao app) o erro fica só no
+      // console; com gesto (toque no botão) quem chama mostra o erro.
+      if(fromUserGesture)throw err;
     }
   }
 
