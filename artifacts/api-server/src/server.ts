@@ -806,16 +806,25 @@ async function sendPushToUser(username: string, payload: object): Promise<{ sent
           conversationType,
           conversationId,
         };
-        // Chamadas usam o canal dedicado "redspace_calls" (importância máxima
-        // + toque longo), para tocar com som mesmo com o app fechado.
+        // Chamadas ao vivo são SÓ-DADOS: o serviço nativo do plugin
+        // redspace-calls intercepta e mostra a tela de chamada real com o
+        // toque do aparelho. Com payload `notification` o Firebase exibiria
+        // uma notificação comum e o serviço nativo nunca veria a mensagem.
+        // Chamada perdida continua com `notification` (vira notificação comum).
         const isCall = String(p.type || "") === "call";
+        const isLiveCall = isCall && !p.missed;
+        if (isCall) {
+          data.callerName = String(p.callerName || p.from || "");
+          data.callType = String(p.callType || "voice");
+          // O código nativo precisa saber quem recebeu a chamada (Recusar).
+          data.callee = username.toLowerCase();
+          if (p.missed) data.missed = "1";
+        }
         const resp = await fcmMessaging.sendEachForMulticast({
           tokens,
-          notification: { title: String(p.title || "REDSPACE"), body: String(p.body || "Nova mensagem") },
+          ...(isLiveCall ? {} : { notification: { title: String(p.title || "REDSPACE"), body: String(p.body || "Nova mensagem") } }),
           data,
-          android: isCall
-            ? { priority: "high", notification: { channelId: "redspace_calls", sound: "ringtone.wav", notificationPriority: "PRIORITY_MAX", visibility: "PRIVATE" } }
-            : { priority: "high" },
+          android: { priority: "high" },
         });
         resp.responses.forEach((r: any, i: number) => {
           if (r.success) {
@@ -2570,12 +2579,12 @@ io.on("connection", (socket: any) => {
        _storePendingOffer(callTo, data);
        // Also push if all their tabs are backgrounded — wakes the device screen
        if (!isUserInForeground(callTo)) {
-        sendPushToUser(callTo, { type: "call", from: data.from, title: `📞 ${callerName}`, body: `Chamada de ${callLabel} recebida`, tag: `call-${data.from}`, url: "/", requireInteraction: true });
+        sendPushToUser(callTo, { type: "call", from: data.from, callerName, callType: data.type === "video" ? "video" : "voice", title: `📞 ${callerName}`, body: `Chamada de ${callLabel} recebida`, tag: `call-${data.from}`, url: "/", requireInteraction: true });
       }
     } else if (callTo) {
       // Callee is fully offline — buffer offer + send push so their phone rings
        _storePendingOffer(callTo, data);
-       sendPushToUser(callTo, { type: "call", from: data.from, title: `📞 ${callerName}`, body: `Chamada de ${callLabel} recebida`, tag: `call-${data.from}`, url: "/", requireInteraction: true });
+       sendPushToUser(callTo, { type: "call", from: data.from, callerName, callType: data.type === "video" ? "video" : "voice", title: `📞 ${callerName}`, body: `Chamada de ${callLabel} recebida`, tag: `call-${data.from}`, url: "/", requireInteraction: true });
     }
   });
   socket.on("call_answer", (data: any) => {
@@ -2716,13 +2725,13 @@ io.on("connection", (socket: any) => {
       const callerUser = _usersCache.find((u: any) => u.username === from);
       const callerName = callerUser?.display_name || from;
       const callLabel = data.type === "video" ? "vídeo" : "voz";
-      sendPushToUser(to, { type: "call", from, title: `📞 ${callerName}`, body: `Chamada de ${callLabel}`, tag: `call-${from}`, url: "/", requireInteraction: true });
+      sendPushToUser(to, { type: "call", from, callerName, callType: data.type === "video" ? "video" : "voice", title: `📞 ${callerName}`, body: `Chamada de ${callLabel}`, tag: `call-${from}`, url: "/", requireInteraction: true });
     } else {
       // Offline — push missed call notification
       const callerUser = _usersCache.find((u: any) => u.username === from);
       const callerName = callerUser?.display_name || from;
       const callLabel = data.type === "video" ? "vídeo" : "voz";
-      sendPushToUser(to, { type: "call", from, title: `📞 Chamada perdida de ${callerName}`, body: `Chamada de ${callLabel} perdida`, tag: `call-${from}`, url: "/" });
+      sendPushToUser(to, { type: "call", from, callerName, callType: data.type === "video" ? "video" : "voice", missed: true, title: `📞 Chamada perdida de ${callerName}`, body: `Chamada de ${callLabel} perdida`, tag: `call-${from}`, url: "/" });
       if (onlineUsers.has(from)) onlineUsers.get(from)!.forEach((sid) => io.to(sid).emit("call_rejected_by_peer"));
     }
   });
@@ -5332,6 +5341,25 @@ app.post("/api/push/test", async (req: any, res: any) => {
     errors: result.errors,
     endpoints: subCheck.rows.map((r: any) => ({ endpoint: r.endpoint.substring(0, 80) + "...", registered: r.created_at }))
   });
+});
+
+app.post("/api/calls/reject", async (req: any, res: any) => {
+  // Recusar chamada pelo app nativo (tela de chamada em tela cheia): o código
+  // nativo não tem socket, então recusa via HTTP. Mesmo padrão de auth dos
+  // endpoints /api/push/*: o header x-username precisa bater com `from`.
+  const from = String(req.body?.from || "").toLowerCase().trim();
+  const to = String(req.body?.to || "").toLowerCase().trim();
+  if (!from || !to) return void res.status(400).json({ error: "Missing params" });
+  const authenticatedUsername = String(req.headers["x-username"] || "").toLowerCase().trim();
+  if (!authenticatedUsername || authenticatedUsername !== from) {
+    return void res.status(401).json({ error: "x-username header must match the call recipient" });
+  }
+  // Limpa a oferta pendente e avisa quem ligou — igual ao socket "reject_call".
+  _clearPendingOffer(from);
+  if (onlineUsers.has(to)) {
+    onlineUsers.get(to)!.forEach((sid) => io.to(sid).emit("call_rejected"));
+  }
+  res.json({ ok: true });
 });
 
 app.get("/api/healthz", (_req, res) => {

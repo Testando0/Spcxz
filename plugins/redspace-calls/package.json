@@ -1,0 +1,1 @@
+{"capacitor":{"android":{"src":"android"}},"description":"Tela de chamada real do Redspace: toque do aparelho em tela cheia com Atender/Recusar, mesmo com o app fechado.","license":"MIT","main":"dist/plugin.cjs.js","module":"dist/esm/index.js","name":"redspace-calls","private":true,"types":"dist/esm/index.d.ts","version":"1.0.0"}

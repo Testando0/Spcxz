@@ -1,0 +1,41 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <!-- Intercepta as mensagens FCM antes do serviço do plugin de push
+             (prioridade maior no intent-filter): chamadas ao vivo vão para a
+             tela de chamada real; o resto segue o fluxo normal do push. -->
+        <service
+            android:name="com.redspace.calls.CallMessagingService"
+            android:exported="false">
+            <intent-filter android:priority="100">
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name="com.redspace.calls.CallRingService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall" />
+
+        <receiver
+            android:name="com.redspace.calls.CallActionReceiver"
+            android:exported="false" />
+
+        <!-- Atividade transparente que só abre o app (MainActivity) e some:
+             com showWhenLocked + turnScreenOn a tela de chamada aparece até
+             com o celular bloqueado. -->
+        <activity
+            android:name="com.redspace.calls.CallLauncherActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+    </application>
+</manifest>

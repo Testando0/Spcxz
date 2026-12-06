@@ -1729,6 +1729,18 @@ function enter(u){
   loadMyBlockedList();
   initSocket();loadChats();loadStories();buildSettings();loadFriendRequests();
   setupFcmPushNotifications(me);
+  // Chamada que chegou com o app fechado: o socket reenvia a oferta ao
+  // conectar; se nada chegar em alguns segundos, era chamada perdida.
+  try{
+    const C=_callsPlugin();
+    if(C&&C.getPendingCall){
+      C.getPendingCall().then(pending=>{
+        if(pending&&pending.caller){
+          setTimeout(()=>{if(!incomingCallData){showToast('Chamada perdida de '+(pending.callerName||pending.caller),'info');_dismissNativeCall();}},4000);
+        }
+      }).catch(()=>{});
+    }
+  }catch(_){}
   if(autoRefreshTimer)clearInterval(autoRefreshTimer);
   autoRefreshTimer=setInterval(()=>{loadChats();loadStories();loadFriendRequests();if(activeChat&&!isGroupChat)refreshActiveUserStatus();},8000);
   document.addEventListener('visibilitychange',()=>{
@@ -2084,6 +2096,10 @@ function showCallOverlay(name,avatar,status,mode){
   _updateScreenShareControls();
 }
 function showIncomingCall(data){
+  // App visível: a tela do app assume — para o toque nativo (se ainda estiver
+  // tocando) para não tocar duas vezes. Com o app em segundo plano o toque
+  // nativo continua até atender/recusar na tela de chamada.
+  if(document.visibilityState==='visible')_dismissNativeCall();
   incomingCallData=data;
   currentCallType=data.type||'voice';
   activeCallId=data.call_id||null;
@@ -2099,6 +2115,7 @@ function showIncomingCall(data){
 async function acceptCall(){
   if(!incomingCallData)return;
   stopRing();
+  _dismissNativeCall();
   const callData=incomingCallData;
   const callerFrom=callData.from;
   incomingCallData=null;
@@ -2144,6 +2161,7 @@ function endCall(){
   endCallCleanup();
 }
 function endCallCleanup(){
+  _dismissNativeCall();
   stopRing();
   if(screenStream){
     screenStream.getTracks().forEach(track=>track.stop());
@@ -8286,6 +8304,17 @@ window.onload=function(){
     if(!window.Capacitor||!window.Capacitor.registerPlugin)return null;
     try{return window.Capacitor.registerPlugin('PushNotifications');}catch(_){return null;}
   }
+  // Plugin nativo da tela de chamada real (redspace-calls): mesmo padrão do
+  // _fcmPlugin — registerPlugin direto, sem import.
+  function _callsPlugin(){
+    if(!window.Capacitor||!window.Capacitor.registerPlugin)return null;
+    try{return window.Capacitor.registerPlugin('RedspaceCalls');}catch(_){return null;}
+  }
+  // Rede de segurança: para o toque nativo (e a notificação de chamada) sem
+  // nunca quebrar o fluxo de chamada — cada chamada é protegida.
+  function _dismissNativeCall(){
+    try{const C=_callsPlugin();if(C&&C.dismissCall)C.dismissCall().catch(()=>{});}catch(_){}
+  }
   function _isNativeApp(){
     try{return !!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());}
     catch(_){return !!window.Capacitor;}
@@ -8332,13 +8361,14 @@ window.onload=function(){
           }catch(_){}
         });
       }
-      // Canal dedicado de chamadas: importância máxima + toque longo, para a
-      // chamada tocar com som mesmo com o app fechado. O som vem de
-      // res/raw/ringtone.wav (copiado no CI). Se o canal já existir, a
-      // chamada não muda nada (canais são imutáveis no Android).
+      // URL base da API para o plugin de chamadas: o Recusar nativo (tela de
+      // chamada em tela cheia) não tem socket e recusa via HTTP. O canal
+      // redspace_calls não é mais criado aqui: a chamada ao vivo agora é
+      // só-dados e a tela de chamada real é feita pelo código nativo.
       try{
-        await _fcmTimeout(PN.createChannel({id:'redspace_calls',name:'Chamadas',description:'Toque de chamadas recebidas',importance:5,sound:'ringtone.wav',vibration:true,lights:true,visibility:1}),8000,'Criar canal de chamadas');
-      }catch(_){/* sem canal de chamadas, o push cai no canal padrão */}
+        const C=_callsPlugin();
+        if(C&&C.setApiBaseUrl&&API_BASE)await _fcmTimeout(C.setApiBaseUrl({url:API_BASE}),5000,'Salvar URL da API');
+      }catch(_){/* o Recusar nativo usa a URL padrão embutida */}
       // Sem gesto do usuário, só registrar se a permissão já foi concedida
       // (Android 13+ exige a permissão POST_NOTIFICATIONS; pedir sem gesto
       // pode ser ignorado pelo sistema).
