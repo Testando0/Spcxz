@@ -1910,6 +1910,7 @@ const _SEARCH_RE = /\b(hoje|agora|not[íi]cia|resultado|clima|pre[çc]o|cota[çc
 
 function _kuromiHasProvider(): boolean {
   return Boolean(
+    process.env.GOOGLE_AI_API_KEY ||
     (process.env.NEON_AI_GATEWAY_TOKEN && process.env.NEON_AI_GATEWAY_BASE_URL) ||
     process.env.MISTRAL_API_KEY,
   );
@@ -1932,17 +1933,25 @@ async function _kuromiMistralRequest(
   history: Array<{role: string; content: any}>,
   maxTokens: number,
 ): Promise<string> {
+  const usingGoogle = Boolean(process.env.GOOGLE_AI_API_KEY);
   const usingNeonGateway = Boolean(
     process.env.NEON_AI_GATEWAY_TOKEN && process.env.NEON_AI_GATEWAY_BASE_URL,
   );
-  const apiKey = usingNeonGateway
+  const providerLabel = usingGoogle ? "Google AI" : usingNeonGateway ? "Neon AI Gateway" : "Mistral";
+  const apiKey = usingGoogle
+    ? process.env.GOOGLE_AI_API_KEY
+    : usingNeonGateway
     ? process.env.NEON_AI_GATEWAY_TOKEN
     : process.env.MISTRAL_API_KEY;
   if (!apiKey) throw new Error("No AI provider is configured");
-  const endpoint = usingNeonGateway
+  const endpoint = usingGoogle
+    ? "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    : usingNeonGateway
     ? `${process.env.NEON_AI_GATEWAY_BASE_URL}/v1/chat/completions`
     : "https://api.mistral.ai/v1/chat/completions";
-  const model = usingNeonGateway
+  const model = usingGoogle
+    ? process.env.GOOGLE_AI_MODEL || "gemma-4-26b-a4b-it"
+    : usingNeonGateway
     ? process.env.NEON_AI_MODEL || "gpt-5-mini"
     : "ministral-3b-2512";
 
@@ -1967,13 +1976,13 @@ async function _kuromiMistralRequest(
       }
 
       const responseText = await res.text();
-      lastError = new Error(`${usingNeonGateway ? "Neon AI Gateway" : "Mistral"} HTTP ${res.status}: ${responseText}`);
+      lastError = new Error(`${providerLabel} HTTP ${res.status}: ${responseText}`);
       if (!_kuromiIsRetryable(res.status) || attempt === 2) throw lastError;
 
       await new Promise((resolve) => setTimeout(resolve, _kuromiRetryDelay(attempt, res.headers.get("retry-after"))));
     } catch (error) {
       lastError = error instanceof Error ? error : new Error(String(error));
-      if (attempt === 2 || !new RegExp(`${usingNeonGateway ? "Neon AI Gateway" : "Mistral"} HTTP (408|409|429|5\\d\\d)`).test(lastError.message)) {
+      if (attempt === 2 || !new RegExp(`${providerLabel} HTTP (408|409|429|5\\d\\d)`).test(lastError.message)) {
         throw lastError;
       }
       await new Promise((resolve) => setTimeout(resolve, _kuromiRetryDelay(attempt)));
