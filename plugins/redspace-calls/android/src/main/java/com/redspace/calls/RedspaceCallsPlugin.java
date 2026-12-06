@@ -14,6 +14,17 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "RedspaceCalls")
 public class RedspaceCallsPlugin extends Plugin {
 
+    @Override
+    public void load() {
+        super.load();
+        try {
+            CallForegroundTracker.register(getActivity().getApplication());
+        } catch (Exception ignored) {
+            // Sem o rastreador, o serviço nativo assume que o app não está
+            // visível e toca — comportamento seguro por padrão.
+        }
+    }
+
     @PluginMethod
     public void dismissCall(PluginCall call) {
         try {

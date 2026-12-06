@@ -1648,7 +1648,7 @@ let incomingCallData=null,currentStream=null,screenStream=null,screenShareWithCa
 let currentCallType='voice',activeCallId=null,activeCallGroupId=null,activeCallIsCaller=false,activeCallPeers=new Map(),_groupIceQueues=new Map(),remoteCallStreams=new Map(),remoteCallMediaModes=new Map();
 let mediaRecorder=null,audioChunks=[],recordingState=null,recTimerInterval=null;
 let _iceQueue=[];
-const ICE_SERVERS=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun2.l.google.com:19302'},{urls:'stun:stun.services.mozilla.com'}];
+const ICE_SERVERS=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun2.l.google.com:19302'},{urls:'stun:stun.services.mozilla.com'},{urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},{urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},{urls:'turns:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'}];
 let ctxMsgId=null,ctxIsGroup=false;
 let _lastDMMsg={isMe:null,wrap:null,t:0};
 let _lastGrpMsg={who:null,wrap:null,t:0};

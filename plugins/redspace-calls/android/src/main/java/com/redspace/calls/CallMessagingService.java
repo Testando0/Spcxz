@@ -1,8 +1,5 @@
 package com.redspace.calls;
 
-import android.app.ActivityManager;
-import android.content.Context;
-
 import androidx.annotation.NonNull;
 
 import com.capacitorjs.plugins.pushnotifications.MessagingService;
@@ -30,27 +27,15 @@ public class CallMessagingService extends MessagingService {
         }
         // App visível: o socket + a tela de chamada do app já cuidam de tudo.
         // Tocar por cima só duplicaria o toque.
-        if (isAppVisible()) {
+        if (CallForegroundTracker.isForeground()) {
             return;
         }
-        CallRingService.start(getApplicationContext(), data);
-    }
-
-    private boolean isAppVisible() {
         try {
-            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
-            if (am == null || am.getRunningAppProcesses() == null) {
-                return false;
-            }
-            for (ActivityManager.RunningAppProcessInfo process : am.getRunningAppProcesses()) {
-                if (process.processName != null && process.processName.equals(getPackageName())) {
-                    return process.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE;
-                }
-            }
-        } catch (Exception ignored) {
-            // Na dúvida, deixa o serviço nativo tocar: o app pode parar o
-            // toque ao abrir (dismissCall) se a tela dele já estiver na tela.
+            CallRingService.start(getApplicationContext(), data);
+        } catch (Exception e) {
+            // O serviço de toque não subiu (ex.: restrição de background):
+            // ao menos avisa com uma notificação com toque, em vez de silêncio.
+            CallFallbackNotification.show(getApplicationContext(), data);
         }
-        return false;
     }
 }
