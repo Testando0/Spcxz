@@ -2060,12 +2060,14 @@ async function initiateCall(type){
       activeCallId='gc_'+Date.now()+'_'+Math.random().toString(36).slice(2,8);
       showCallOverlay(chatName,chatAvatar,`Chamada de ${_callLabel(type)} em grupo`,'outgoing');
       socket.emit('group_call_start',{group_id:currentGroupId,call_id:activeCallId,type,from:me,callerName:myDN||me,callerAvatar:myAvatar||''});
+      _startNativeCallService({name:chatName,type});
     }else{
       const pc=_makePeerConnection(activeChat);
        if(type==='video')pc.ontrack=e=>{_showRemoteCallStream(activeChat,e.streams[0],e.track);};
       const offer=await pc.createOffer();await pc.setLocalDescription(offer);
       socket.emit('call_offer',{to:activeChat,from:me,offer,type,callerName:myDN||me,callerAvatar:myAvatar||''});
       showCallOverlay(chatName,chatAvatar,`Chamada de ${_callLabel(type)}...`,'outgoing');
+      _startNativeCallService({name:chatName,type});
     }
   }catch(e){showToast(type==='video'?'Câmera/microfone indisponível':'Microfone indisponível','error');endCallCleanup();}
 }
@@ -2144,6 +2146,7 @@ async function acceptCall(){
       }
     }
     startCallDuration();
+    _startNativeCallService({name:callData.callerName||callerFrom,type:currentCallType});
   }catch(e){showToast(currentCallType==='video'?'Não foi possível acessar câmera/microfone':'Não foi possível acessar o microfone','error');endCall();}
 }
 function rejectCall(){endCall();}
@@ -2162,6 +2165,7 @@ function endCall(){
 }
 function endCallCleanup(){
   _dismissNativeCall();
+  _stopNativeCallService();
   stopRing();
   if(screenStream){
     screenStream.getTracks().forEach(track=>track.stop());
@@ -8314,6 +8318,14 @@ window.onload=function(){
   // nunca quebrar o fluxo de chamada — cada chamada é protegida.
   function _dismissNativeCall(){
     try{const C=_callsPlugin();if(C&&C.dismissCall)C.dismissCall().catch(()=>{});}catch(_){}
+  }
+  // Chamada em andamento: mantém a voz viva em segundo plano (serviço em
+  // primeiro plano com notificação "Chamada em andamento").
+  function _startNativeCallService(info){
+    try{const C=_callsPlugin();if(C&&C.startCall)C.startCall({callerName:info?.name||'',isVideo:info?.type==='video'}).catch(()=>{});}catch(_){}
+  }
+  function _stopNativeCallService(){
+    try{const C=_callsPlugin();if(C&&C.endCall)C.endCall().catch(()=>{});}catch(_){}
   }
   function _isNativeApp(){
     try{return !!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());}

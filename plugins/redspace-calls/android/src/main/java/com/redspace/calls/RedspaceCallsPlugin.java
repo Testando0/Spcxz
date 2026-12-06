@@ -39,6 +39,27 @@ public class RedspaceCallsPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Mantém a chamada viva em segundo plano (serviço em primeiro plano). */
+    @PluginMethod
+    public void startCall(PluginCall call) {
+        try {
+            String callerName = call.getString("callerName", "");
+            boolean isVideo = Boolean.TRUE.equals(call.getBoolean("isVideo", false));
+            CallInProgressService.start(getContext(), callerName, isVideo);
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void endCall(PluginCall call) {
+        try {
+            CallInProgressService.stop(getContext());
+        } catch (Exception ignored) {
+        }
+        call.resolve();
+    }
+
     @PluginMethod
     public void getPendingCall(PluginCall call) {
         try {
