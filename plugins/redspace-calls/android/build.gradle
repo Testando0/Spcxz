@@ -1,6 +1,7 @@
 ext {
     androidxCoreVersion = project.hasProperty('androidxCoreVersion') ? rootProject.ext.androidxCoreVersion : '1.17.0'
     firebaseMessagingVersion = project.hasProperty('firebaseMessagingVersion') ? rootProject.ext.firebaseMessagingVersion : '25.0.1'
+    androidxAppCompatVersion = project.hasProperty('androidxAppCompatVersion') ? rootProject.ext.androidxAppCompatVersion : '1.7.1'
 }
 
 buildscript {
@@ -48,4 +49,7 @@ dependencies {
     // ServiceCompat, ContextCompat nem a hierarquia do FirebaseMessagingService.
     implementation "androidx.core:core:$androidxCoreVersion"
     implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
+    // getActivity() do Capacitor retorna AppCompatActivity: sem esta o
+    // compilador não acha a classe (mesmo motivo das outras acima).
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
 }
