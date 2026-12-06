@@ -100,15 +100,14 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Restore shared debug keystore (mesma assinatura em todo build)
+      - name: Use shared debug keystore (mesma assinatura em todo build)
         working-directory: artifacts/redspace-web
         run: |
-          # Sem isso cada runner gera um debug.keystore novo e o APK sai com
-          # assinatura diferente — o Android recusa instalar por cima e o
-          # usuário precisa desinstalar. Com o keystore fixo, o APK atualiza.
-          mkdir -p ~/.android
-          cp debug.keystore ~/.android/debug.keystore
-          echo "debug.keystore restaurado"
+          # O Gradle não usa o keystore de ~/.android de forma confiável no CI,
+          # então o keystore fixo é declarado explicitamente no build.gradle.
+          cp debug.keystore android/app/debug.keystore
+          python3 scripts/use-shared-debug-keystore.py
+          ls -l android/app/debug.keystore
 
       - name: Build debug APK
         working-directory: artifacts/redspace-web/android
