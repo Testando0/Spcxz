@@ -50,3 +50,12 @@ Thumbs.db
 .neon
 .env.local
 .env
+
+# Capacitor Android project — gerado pelo CI (`cap add android`) e por
+# `pnpm --filter @workspace/redspace-web run android:add`; não commitar.
+artifacts/redspace-web/android/
+
+# Fontes dos ícones/splash do Capacitor — geradas no CI por
+# `pnpm --filter @workspace/redspace-web run android:assets:prepare` a partir
+# de artifacts/redspace-web/public/icons/icon-512.png; não commitar.
+artifacts/redspace-web/assets/
