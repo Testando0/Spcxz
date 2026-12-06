@@ -8,3 +8,13 @@ services:
     startCommand: node artifacts/api-server/dist/index.js
     healthCheckPath: /api/healthz
     autoDeploy: true
+    envVars:
+      # Neon Postgres — banco único. `sync: false` = valor definido no dashboard
+      # do Render (nunca commitar a URL real). O build gera dist/index.js como
+      # compat a partir de dist/index.mjs (ver artifacts/api-server/build.mjs).
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_URL_UNPOOLED
+        sync: false
+      - key: NODE_ENV
+        value: production
