@@ -22,6 +22,7 @@
     "dasu": "^0.4.3",
     "drizzle-orm": "catalog:",
     "express": "^5.2.1",
+    "firebase-admin": "^12.7.0",
     "human-time": "^0.0.2",
     "jsonpath-plus": "^10.4.0",
     "minimist": "^1.2.8",

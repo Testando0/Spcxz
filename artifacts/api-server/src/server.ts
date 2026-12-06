@@ -10,6 +10,7 @@ import { spawn } from "child_process";
 import { PassThrough } from "stream";
 import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import webpush from "web-push";
+import admin from "firebase-admin";
 import ytSearch from "yt-search";
 
 interface AdminUser {
@@ -131,6 +132,30 @@ if (pushConfigured) {
     VAPID_PUBLIC_KEY,
     VAPID_PRIVATE_KEY
   );
+}
+
+// ── Firebase Cloud Messaging (FCM) — push no APK (Capacitor) ───────────────
+// Web Push/VAPID não funciona dentro do WebView do Capacitor, então o APK
+// recebe as notificações via FCM. A conta de serviço vem da env var
+// FIREBASE_SERVICE_ACCOUNT_JSON (JSON base64 — nunca commitar o arquivo).
+// Sem ela, o FCM é pulado silenciosamente e só o Web Push continua.
+let fcmConfigured = false;
+let fcmMessaging: admin.messaging.Messaging | null = null;
+{
+  const raw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "").trim();
+  if (!raw) {
+    console.log("[fcm] FIREBASE_SERVICE_ACCOUNT_JSON não configurada — push no APK desativado (Web Push continua)");
+  } else {
+    try {
+      const serviceAccount = JSON.parse(Buffer.from(raw, "base64").toString("utf-8"));
+      admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
+      fcmMessaging = admin.messaging();
+      fcmConfigured = true;
+      console.log("[fcm] Firebase Admin inicializado — push no APK ativo");
+    } catch (e: any) {
+      console.error("[fcm] FIREBASE_SERVICE_ACCOUNT_JSON inválida — push no APK desativado:", e.message);
+    }
+  }
 }
 
 // ── Cloudflare R2 / S3-compatible object storage ───────────────────────────
@@ -725,6 +750,17 @@ const _pgInit = async (): Promise<void> => {
       )`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_push_username ON push_subscriptions(username)`);
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS fcm_tokens (
+        id SERIAL PRIMARY KEY,
+        username TEXT NOT NULL,
+        token TEXT UNIQUE NOT NULL,
+        platform TEXT NOT NULL DEFAULT 'android',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_fcm_username ON fcm_tokens(username)`);
+
     console.log("[REDSPACE] PostgreSQL schema ready");
   } finally {
     client.release();
@@ -732,19 +768,79 @@ const _pgInit = async (): Promise<void> => {
 };
 
 // ── Push Notification Helper ───────────────────────────────────────────────
+// Envia para os dois canais: Web Push (VAPID, navegadores) e FCM (APK).
+// Se nenhum dos dois estiver configurado, não faz nada. O título/corpo são
+// os mesmos nos dois canais; o `data` do FCM carrega a conversa de destino
+// (derivada do `tag`: `group-<id>` ou `dm-<username>`), para o app abrir a
+// conversa certa ao tocar na notificação.
 async function sendPushToUser(username: string, payload: object): Promise<{ sent: number; errors: string[] }> {
   const summary = { sent: 0, errors: [] as string[] };
-  if (!pushConfigured) {
-    console.error("[push] VAPID keys are not configured — push disabled");
+  const p: any = payload as any;
+  if (!pushConfigured && !fcmConfigured) {
+    console.error("[push] VAPID keys and FCM are not configured — push disabled");
     return summary;
   }
+
+  // ── FCM (APK/Capacitor) ──────────────────────────────────────────────────
+  if (fcmConfigured && fcmMessaging) {
+    try {
+      const tokenRows = await pool.query(
+        "SELECT token FROM fcm_tokens WHERE username = $1",
+        [username.toLowerCase()]
+      );
+      if (tokenRows.rows.length > 0) {
+        const tokens = tokenRows.rows.map((r: any) => r.token);
+        const tag = String(p.tag || "");
+        let conversationType = String(p.type || "message");
+        let conversationId = "";
+        if (tag.startsWith("group-")) { conversationType = "group"; conversationId = tag.slice("group-".length); }
+        else if (tag.startsWith("dm-")) { conversationType = "dm"; conversationId = tag.slice("dm-".length); }
+        else if (p.type === "call") { conversationType = "call"; conversationId = String(p.from || ""); }
+        const data: Record<string, string> = {
+          type: String(p.type || "message"),
+          tag,
+          url: String(p.url || "/"),
+          from: String(p.from || ""),
+          conversationType,
+          conversationId,
+        };
+        const resp = await fcmMessaging.sendEachForMulticast({
+          tokens,
+          notification: { title: String(p.title || "REDSPACE"), body: String(p.body || "Nova mensagem") },
+          data,
+          android: { priority: "high" },
+        });
+        resp.responses.forEach((r: any, i: number) => {
+          if (r.success) {
+            summary.sent++;
+          } else {
+            const code = r.error?.code || "unknown";
+            const msg = `fcm ${code}: ${r.error?.message || ""}`;
+            summary.errors.push(msg);
+            console.error(`[push/fcm] ✗ failed for ${username} — ${msg}`);
+            // Token morto (app desinstalado ou token rotacionado): remover.
+            if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
+              pool.query("DELETE FROM fcm_tokens WHERE token = $1", [tokens[i]]).catch(() => {});
+              console.error(`[push/fcm] removed invalid token for ${username}`);
+            }
+          }
+        });
+        if (resp.successCount > 0) console.error(`[push/fcm] ✓ sent to ${username} (${resp.successCount}/${tokens.length})`);
+      }
+    } catch (err: any) {
+      console.error(`[push/fcm] error for ${username}: ${err.message}`);
+      summary.errors.push(`fcm: ${err.message}`);
+    }
+  }
+
+  // ── Web Push (VAPID, navegadores) ────────────────────────────────────────
+  if (!pushConfigured) return summary;
   try {
     const result = await pool.query(
       "SELECT endpoint, subscription FROM push_subscriptions WHERE username = $1",
       [username.toLowerCase()]
     );
     if (result.rows.length === 0) {
-      console.error(`[push] no subscriptions for user '${username}' — user never registered a device`);
       return summary;
     }
     for (const row of result.rows) {
@@ -5132,6 +5228,47 @@ app.post("/api/push/resubscribe", async (req: any, res: any) => {
   }
 });
 
+// ── FCM device tokens (APK/Capacitor) ───────────────────────────────────────
+// O APK não tem service worker, então o token FCM do aparelho é registrado
+// aqui e o servidor envia via firebase-admin em sendPushToUser. Mesmo padrão
+// de auth dos endpoints /api/push/*: o header x-username precisa bater com
+// o username do body.
+app.post("/api/push/fcm-token", async (req: any, res: any) => {
+  const { username, token, platform } = req.body;
+  if (!username || !token) return void res.status(400).json({ error: "Missing params" });
+  const authenticatedUsername = String(req.headers["x-username"] || "").toLowerCase().trim();
+  const requestedUsername = String(username).toLowerCase().trim();
+  if (!authenticatedUsername || authenticatedUsername !== requestedUsername) {
+    return void res.status(401).json({ error: "x-username header must match the token owner" });
+  }
+  if (!fcmConfigured) {
+    return void res.status(503).json({ error: "Push notifications (FCM) are not configured" });
+  }
+  try {
+    const userCheck = await pool.query("SELECT 1 FROM users WHERE username = $1 LIMIT 1", [requestedUsername]);
+    if (userCheck.rows.length === 0) return void res.status(404).json({ error: "User not found" });
+    await pool.query(
+      `INSERT INTO fcm_tokens (username, token, platform, created_at, updated_at)
+       VALUES ($1, $2, $3, NOW(), NOW())
+       ON CONFLICT (token) DO UPDATE SET username=$1, platform=$3, updated_at=NOW()`,
+      [requestedUsername, String(token).trim(), String(platform || "android").slice(0, 20)]
+    );
+    res.json({ ok: true });
+  } catch (e: any) {
+    console.error("[push/fcm-token]", e.message);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+app.delete("/api/push/fcm-token", async (req: any, res: any) => {
+  const { token } = req.body;
+  if (!token) return void res.status(400).json({ error: "Missing token" });
+  const authenticatedUsername = String(req.headers["x-username"] || "").toLowerCase().trim();
+  if (!authenticatedUsername) return void res.status(401).json({ error: "x-username header required" });
+  await pool.query("DELETE FROM fcm_tokens WHERE token = $1 AND username = $2", [String(token), authenticatedUsername]).catch(() => {});
+  res.json({ ok: true });
+});
+
 // Status endpoint: returns subscription count without sending anything
 app.get("/api/push/status", async (req: any, res: any) => {
   const username = (req.headers["x-username"] as string || "").toLowerCase().trim();
@@ -5140,26 +5277,35 @@ app.get("/api/push/status", async (req: any, res: any) => {
     "SELECT endpoint, created_at FROM push_subscriptions WHERE username = $1",
     [username]
   ).catch(() => ({ rows: [] }));
-  res.json({ subscriptions: subCheck.rows.length, vapidConfigured: pushConfigured });
+  const fcmCheck = await pool.query(
+    "SELECT token, created_at FROM fcm_tokens WHERE username = $1",
+    [username]
+  ).catch(() => ({ rows: [] }));
+  res.json({ subscriptions: subCheck.rows.length, vapidConfigured: pushConfigured, fcmTokens: fcmCheck.rows.length, fcmConfigured });
 });
 
 // Test endpoint: sends a real push to the authenticated user so they can verify the whole chain
 app.post("/api/push/test", async (req: any, res: any) => {
   const username = (req.headers["x-username"] as string || "").toLowerCase().trim();
   if (!username) return void res.status(400).json({ error: "x-username header required" });
-  if (!pushConfigured) return void res.status(503).json({ ok: false, error: "Push notifications are not configured" });
+  if (!pushConfigured && !fcmConfigured) return void res.status(503).json({ ok: false, error: "Push notifications are not configured" });
 
   // Check how many subscriptions exist
   const subCheck = await pool.query(
     "SELECT endpoint, created_at FROM push_subscriptions WHERE username = $1",
     [username]
   ).catch(() => ({ rows: [] }));
+  const fcmCheck = await pool.query(
+    "SELECT token, created_at FROM fcm_tokens WHERE username = $1",
+    [username]
+  ).catch(() => ({ rows: [] }));
 
-  if (subCheck.rows.length === 0) {
+  if (subCheck.rows.length === 0 && fcmCheck.rows.length === 0) {
     return void res.status(404).json({
       ok: false,
       error: "Nenhuma assinatura push cadastrada para este usuário. Ative as notificações nas configurações primeiro.",
-      subscriptions: 0
+      subscriptions: 0,
+      fcmTokens: 0
     });
   }
 
@@ -5174,6 +5320,7 @@ app.post("/api/push/test", async (req: any, res: any) => {
   res.json({
     ok: result.sent > 0,
     subscriptions: subCheck.rows.length,
+    fcmTokens: fcmCheck.rows.length,
     sent: result.sent,
     errors: result.errors,
     endpoints: subCheck.rows.map((r: any) => ({ endpoint: r.endpoint.substring(0, 80) + "...", registered: r.created_at }))

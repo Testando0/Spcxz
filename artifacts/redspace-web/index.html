@@ -1724,6 +1724,7 @@ function enter(u){
   if(u.is_verified){const fab=document.getElementById('fab-admin-item');if(fab)fab.style.display='flex';}
   loadMyBlockedList();
   initSocket();loadChats();loadStories();buildSettings();loadFriendRequests();
+  setupFcmPushNotifications(me);
   if(autoRefreshTimer)clearInterval(autoRefreshTimer);
   autoRefreshTimer=setInterval(()=>{loadChats();loadStories();loadFriendRequests();if(activeChat&&!isGroupChat)refreshActiveUserStatus();},8000);
   document.addEventListener('visibilitychange',()=>{
@@ -1739,6 +1740,7 @@ function enter(u){
       // foreground — guards against the server losing the subscription after a
       // restart or DB issue, and keeps the endpoint fresh.
       setupPushNotifications(me);
+      setupFcmPushNotifications(me);
     } else if(document.hidden&&me&&socket&&socket.connected){
       socket.emit('app_background');
     }
@@ -4621,6 +4623,29 @@ async function refreshNotifUI(){
   const tog=document.getElementById('notif-toggle');
   const testRow=document.getElementById('notif-test-row');
   if(!lbl||!tog)return;
+  // APK (Capacitor): o status vem do token FCM registrado no servidor.
+  if(_isNativeApp()){
+    try{
+      const r=await fetch('/api/push/status',{headers:{'x-username':me||''}});
+      const d=await r.json();
+      if(d.fcmTokens>0){
+        lbl.textContent='Ativas — '+d.fcmTokens+' dispositivo(s)';
+        tog.classList.add('on');
+        if(testRow)testRow.style.display='flex';return;
+      }
+    }catch(_){}
+    // Sem token: respeita a permissão do sistema.
+    try{
+      const PN=_fcmPlugin();
+      const perm=PN?await PN.checkPermissions():{receive:'prompt'};
+      if(perm.receive==='denied'){
+        lbl.textContent='Bloqueado — libere nas configurações do Android';
+        tog.classList.remove('on');if(testRow)testRow.style.display='none';return;
+      }
+    }catch(_){}
+    lbl.textContent='Toque para ativar';tog.classList.remove('on');
+    if(testRow)testRow.style.display='none';return;
+  }
   if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){
     lbl.textContent='Não suportado neste navegador';tog.style.opacity='.3';
     if(testRow)testRow.style.display='none';return;
@@ -4664,7 +4689,7 @@ async function testPushNotification(){
     const d=await r.json();
     if(d.ok){
       showToast('✅ Push enviado! Verifique a notificação.','success');
-    } else if(d.subscriptions===0){
+    } else if(d.subscriptions===0&&(d.fcmTokens||0)===0){
       showToast('Nenhum dispositivo cadastrado. Desative e reative as notificações.','error');
     } else {
       showToast('Erro ao enviar: '+(d.errors||[]).join(', '),'error');
@@ -4709,6 +4734,28 @@ function stopRing(){
   if(_ringInterval){clearInterval(_ringInterval);_ringInterval=null;}
 }
 async function handleNotifToggle(){
+  // APK (Capacitor): ativar/desativar via token FCM — antes dos checks web
+  // (no WebView não existe PushManager, então o fluxo web não se aplica).
+  if(_isNativeApp()){
+    const tog=document.getElementById('notif-toggle');
+    const PN=_fcmPlugin();
+    if(!PN){showToast('Push não disponível neste aparelho','error');return;}
+    if(tog&&tog.classList.contains('on')){
+      try{
+        if(window._fcmToken)await fetch('/api/push/fcm-token',{method:'DELETE',headers:{'Content-Type':'application/json','x-username':me},body:JSON.stringify({username:me,token:window._fcmToken})}).catch(()=>{});
+        window._fcmToken=null;
+        showToast('Notificações desativadas','success');
+      }catch(_){showToast('Erro ao desativar','error');}
+      refreshNotifUI();return;
+    }
+    try{
+      await setupFcmPushNotifications(me,true);
+      const perm=await PN.checkPermissions();
+      if(perm.receive==='granted')showToast('🔔 Notificações ativadas!','success');
+      else showToast('Permissão negada','error');
+    }catch(e){showToast('Erro ao ativar notificações: '+e.message,'error');}
+    refreshNotifUI();return;
+  }
   if(!('Notification' in window)||!('PushManager' in window)){
     showToast('Navegador não suporta notificações push','error');return;
   }
@@ -8165,6 +8212,74 @@ window.onload=function(){
       console.log('[push] subscription saved for',username);
     }catch(err){
       console.error('[push] setupPushNotifications failed:',err);
+    }
+  }
+
+  // ── Push Notifications no APK (FCM via Capacitor) ─────────────────────────
+  // O WebView do Capacitor não tem service worker, então o push web não se
+  // aplica ao APK. Aqui usamos o plugin @capacitor/push-notifications via
+  // window.Capacitor.registerPlugin (sem import — o script é inline clássico,
+  // sem bundler) e enviamos o token FCM ao servidor. O plugin nativo mostra
+  // a notificação sozinho quando o app está em background/fechado; em
+  // foreground recebemos o evento e mostramos só um toast (o socket já
+  // entrega a mensagem em tempo real).
+  function _fcmPlugin(){
+    if(!window.Capacitor||!window.Capacitor.registerPlugin)return null;
+    try{return window.Capacitor.registerPlugin('PushNotifications');}catch(_){return null;}
+  }
+  function _isNativeApp(){
+    try{return !!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());}
+    catch(_){return !!window.Capacitor;}
+  }
+  async function setupFcmPushNotifications(username,fromUserGesture){
+    if(!username||!_isNativeApp())return;
+    const PN=_fcmPlugin();
+    if(!PN)return;
+    try{
+      if(!window._fcmListenersReady){
+        window._fcmListenersReady=true;
+        PN.addListener('registration',async (token)=>{
+          // token.value é o token FCM do aparelho
+          window._fcmToken=token.value;
+          try{
+            await fetch('/api/push/fcm-token',{method:'POST',headers:{'Content-Type':'application/json','x-username':username},body:JSON.stringify({username,token:token.value,platform:'android'})});
+            console.log('[fcm] token registrado para',username);
+          }catch(err){console.error('[fcm] falha ao salvar token:',err);}
+        });
+        PN.addListener('registrationError',(err)=>{console.error('[fcm] registration error:',err);});
+        PN.addListener('pushNotificationReceived',(notification)=>{
+          // App aberto: o socket já entrega a mensagem; só avisar com toast
+          // quando a conversa da notificação não é a que está na tela.
+          const d=(notification&&notification.data)||{};
+          if(d.type==='call'||d.type==='test')return;
+          if(d.conversationType==='group'&&isGroupChat&&String(currentGroupId)===String(d.conversationId))return;
+          if(d.conversationType==='dm'&&!isGroupChat&&activeChat===d.conversationId)return;
+          showToast((notification.title||'REDSPACE')+': '+(notification.body||''),'info');
+          try{loadChats();}catch(_){}
+        });
+        PN.addListener('pushNotificationActionPerformed',(action)=>{
+          // Usuário tocou na notificação: abrir a conversa certa.
+          const d=(action&&action.notification&&action.notification.data)||{};
+          try{
+            if(d.conversationType==='group'&&d.conversationId)openGroupChat(d.conversationId);
+            else if(d.conversationType==='dm'&&d.conversationId)openChat(d.conversationId);
+            else if(d.type==='call'&&d.from)openChat(d.from);
+          }catch(_){}
+        });
+      }
+      // Sem gesto do usuário, só registrar se a permissão já foi concedida
+      // (Android 13+ exige a permissão POST_NOTIFICATIONS; pedir sem gesto
+      // pode ser ignorado pelo sistema).
+      let perm={receive:'prompt'};
+      try{perm=await PN.checkPermissions();}catch(_){}
+      if(perm.receive!=='granted'){
+        if(!fromUserGesture)return;
+        try{perm=await PN.requestPermissions();}catch(_){}
+        if(perm.receive!=='granted')return;
+      }
+      await PN.register();
+    }catch(err){
+      console.error('[fcm] setupFcmPushNotifications failed:',err);
     }
   }
 
