@@ -12,6 +12,7 @@ import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from 
 import webpush from "web-push";
 import admin from "firebase-admin";
 import ytSearch from "yt-search";
+import { Ytdl, Quality, chooseFormat } from "@distube/ytdl-core";
 
 interface AdminUser {
   username: string;
@@ -1460,6 +1461,59 @@ async function convertAudioToMp3(urlPath: string): Promise<string> {
   });
 }
 
+// ── Download de áudio do YouTube com @distube/ytdl-core ──────────────────
+// Baixa o áudio (audioonly, melhor qualidade), salva em uploads/, converte
+// para mp3 com ffmpeg e garante durabilidade (GCS/outbox). Devolve o caminho
+// /uploads/...mp3 (ou o original, se a conversão não acontecer) — ou "" em
+// caso de falha (o chamador cai para o serviço externo como fallback).
+async function _downloadYoutubeAudioToMp3(videoId: string): Promise<string> {
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+  const uniqueId = Math.random().toString(36).substring(2, 15);
+  const baseName = `music_kuromi_${Date.now()}_${uniqueId}`;
+  try {
+    const yt = new Ytdl();
+    const info = await yt.getInfo(url);
+    const fmt = chooseFormat(info.formats, { quality: Quality.HighestAudio, filter: { hasAudio: true, hasVideo: false } });
+    if (!fmt?.url) { console.error("[ytdl] nenhum formato de áudio para", videoId); return ""; }
+    const container = (fmt.container || "webm").replace(/[^a-z0-9]/gi, "") || "webm";
+    const filename = `${baseName}.${container === "mp4" ? "m4a" : container}`;
+    const absPath = path.join(UPLOADS_DIR, filename);
+    const urlPath = `/uploads/${filename}`;
+    if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    const stream = yt.download(info, { quality: Quality.HighestAudio, filter: { hasAudio: true, hasVideo: false } });
+    const file = fs.createWriteStream(absPath);
+    const done = new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        try { stream.destroy(); } catch {}
+        try { file.destroy(); } catch {}
+        console.error("[ytdl] timeout de 90s para", videoId);
+        resolve(false);
+      }, 90000);
+      stream.on("error", (e: any) => { clearTimeout(timer); console.error("[ytdl] stream error:", e?.message || e); resolve(false); });
+      file.on("error", (e: any) => { clearTimeout(timer); console.error("[ytdl] file error:", e?.message || e); resolve(false); });
+      file.on("finish", () => { clearTimeout(timer); resolve(true); });
+      stream.pipe(file);
+    });
+    if (!(await done)) { try { fs.unlinkSync(absPath); } catch {} return ""; }
+    if (!fs.existsSync(absPath) || fs.statSync(absPath).size === 0) { try { fs.unlinkSync(absPath); } catch {} return ""; }
+    // Converte para mp3 (o convert já sobe o mp3 ao GCS/outbox de forma durável)
+    const finalPath = await convertAudioToMp3(urlPath);
+    if (finalPath !== urlPath) return finalPath;
+    // Conversão não aconteceu — garante a durabilidade do arquivo original
+    // antes de devolver o caminho (não trava o comando se falhar: o arquivo
+    // continua no disco local e o sweeper/outbox o recupera depois).
+    try {
+      const buf = fs.readFileSync(absPath);
+      const mime = container === "mp4" ? "audio/mp4" : container === "webm" ? "audio/webm" : "audio/mpeg";
+      await gcsUploadWithRetry(buf, `uploads/${filename}`, mime, 5, absPath);
+    } catch (e: any) { console.error("[ytdl] durabilidade falhou:", e?.message || e); }
+    return urlPath;
+  } catch (e: any) {
+    console.error("[ytdl] download falhou para", videoId, ":", e?.message || e);
+    return "";
+  }
+}
+
 // ── Get video duration using ffprobe ─────────────────────────────────────
 async function getVideoDurationFromFile(filePath: string): Promise<number> {
   return new Promise((resolve) => {
@@ -1739,26 +1793,47 @@ async function processKuromiGroupCommand(
       if (!query) { kuroSend("❌ Uso: /play [nome da música]\nExemplo: /play Bohemian Rhapsody"); return; }
       kuroSend(`🔍 Buscando "${query}"...`);
       try {
-        const encodedQ = encodeURIComponent(query);
-        const searchRes = await fetch(`https://kuromi-system-tech.onrender.com/api/pesquisayt?query=${encodedQ}`, { signal: AbortSignal.timeout(15000) });
-        if (!searchRes.ok) throw new Error(`Search HTTP ${searchRes.status}`);
-        const searchData: any = await searchRes.json();
-        const result = searchData.firstResult
-          || (Array.isArray(searchData.results) ? searchData.results[0] : null)
-          || (Array.isArray(searchData.formattedVideos) ? searchData.formattedVideos[0] : null)
-          || searchData;
-        if (!result || !result.title) { kuroSend("❌ Nenhum resultado encontrado para essa busca."); return; }
-        const thumbnail = result.thumbnail || "";
-        const viewsText = result.views ? Number(result.views).toLocaleString("pt-BR") + " visualizações" : "";
+        // ── 1) Busca local com yt-search ──
+        let video: any = null;
+        try {
+          const data = await ytSearch(query);
+          const v = (data.videos || [])[0];
+          if (v?.videoId) {
+            video = {
+              videoId: v.videoId,
+              title: v.title || query,
+              channel: v.author?.name || (typeof v.author === "string" ? v.author : "Desconhecido"),
+              duration: v.timestamp || v.duration?.timestamp || "--:--",
+              thumbnail: v.thumbnail || v.image || "",
+              views: v.views,
+            };
+          }
+        } catch (e: any) { console.error("[Kuromi /play yt-search]", e?.message || e); }
+        // ── 2) Se a busca local falhou, tenta o serviço externo ──
+        if (!video) {
+          try {
+            const searchRes = await fetch(`https://kuromi-system-tech.onrender.com/api/pesquisayt?query=${encodeURIComponent(query)}`, { signal: AbortSignal.timeout(15000) });
+            if (searchRes.ok) {
+              const searchData: any = await searchRes.json();
+              const r = searchData.firstResult
+                || (Array.isArray(searchData.results) ? searchData.results[0] : null)
+                || (Array.isArray(searchData.formattedVideos) ? searchData.formattedVideos[0] : null)
+                || searchData;
+              if (r?.title) video = { videoId: r.videoId || null, title: r.title, channel: r.channel || "Desconhecido", duration: r.duration || "--:--", thumbnail: r.thumbnail || "", views: r.views };
+            }
+          } catch (e: any) { console.error("[Kuromi /play fallback search]", e?.message || e); }
+        }
+        if (!video) { kuroSend("❌ Nenhum resultado encontrado para essa busca."); return; }
+        const viewsText = video.views ? Number(video.views).toLocaleString("pt-BR") + " visualizações" : "";
         const infoCaption = [
-          `🎵 ${result.title}`,
-          `📺 ${result.channel || "Desconhecido"}`,
-          `⏱ ${result.duration || "--:--"}${viewsText ? "  •  👁 " + viewsText : ""}`,
+          `🎵 ${video.title}`,
+          `📺 ${video.channel || "Desconhecido"}`,
+          `⏱ ${video.duration || "--:--"}${viewsText ? "  •  👁 " + viewsText : ""}`,
         ].join("\n");
 
-        if (thumbnail && thumbnail.startsWith("http")) {
+        if (video.thumbnail && video.thumbnail.startsWith("http")) {
           try {
-            const thumbRes = await fetch(thumbnail, { signal: AbortSignal.timeout(10000) });
+            const thumbRes = await fetch(video.thumbnail, { signal: AbortSignal.timeout(10000) });
             if (thumbRes.ok) {
               const thumbBuf = Buffer.from(await thumbRes.arrayBuffer());
               const thumbContentType = thumbRes.headers.get("content-type") || "image/jpeg";
@@ -1773,18 +1848,22 @@ async function processKuromiGroupCommand(
           kuroSend(infoCaption);
         }
         kuroSend("🎧 Baixando áudio...");
-        // Download audio
-        const encodedTitle = encodeURIComponent(result.title);
-        const audioRes = await fetch(`https://kuromi-system-tech.onrender.com/api/play-audio?name=${encodedTitle}`, { signal: AbortSignal.timeout(60000) });
-        if (!audioRes.ok) throw new Error(`Audio HTTP ${audioRes.status}`);
-        const contentType = audioRes.headers.get("content-type") || "audio/mpeg";
-        const buffer = Buffer.from(await audioRes.arrayBuffer());
-        const base64 = buffer.toString("base64");
-        const dataUrl = `data:${contentType};base64,${base64}`;
-        const savedPath = await saveBase64File(dataUrl, "uploads", "music_kuromi");
+        // ── 3) Download: ytdl-core primeiro, serviço externo como fallback ──
+        let savedPath = "";
+        if (video.videoId) savedPath = await _downloadYoutubeAudioToMp3(video.videoId);
+        if (!savedPath) {
+          try {
+            const audioRes = await fetch(`https://kuromi-system-tech.onrender.com/api/play-audio?name=${encodeURIComponent(video.title)}`, { signal: AbortSignal.timeout(60000) });
+            if (audioRes.ok) {
+              const contentType = audioRes.headers.get("content-type") || "audio/mpeg";
+              const buffer = Buffer.from(await audioRes.arrayBuffer());
+              savedPath = await saveBase64File(`data:${contentType};base64,${buffer.toString("base64")}`, "uploads", "music_kuromi");
+            }
+          } catch (e: any) { console.error("[Kuromi /play fallback audio]", e?.message || e); }
+        }
         if (savedPath) {
           setTimeout(() => {
-            insertGroupMsg({ group_id: groupId, sender: "kuromi", content: savedPath, type: "audio", caption: result.title });
+            insertGroupMsg({ group_id: groupId, sender: "kuromi", content: savedPath, type: "audio", caption: video.title });
           }, 600);
         } else {
           kuroSend("❌ Erro ao processar o arquivo de áudio.");
