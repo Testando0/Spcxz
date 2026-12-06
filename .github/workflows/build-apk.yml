@@ -58,6 +58,21 @@ jobs:
         working-directory: artifacts/redspace-web
         run: npx cap sync android
 
+      - name: Write google-services.json (Firebase, se configurado)
+        working-directory: artifacts/redspace-web
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          # O template do Capacitor só aplica o plugin google-services quando
+          # o arquivo existe em android/app/ — sem ele o build segue normal
+          # (só o push FCM fica sem efeito no APK).
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            echo "$GOOGLE_SERVICES_JSON" | base64 -d > android/app/google-services.json
+            echo "google-services.json escrito"
+          else
+            echo "GOOGLE_SERVICES_JSON vazio — pulando (build sem Firebase)"
+          fi
+
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
