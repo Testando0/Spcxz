@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
@@ -14,8 +15,17 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
 
     <application>
-        <!-- Intercepta as mensagens FCM antes do serviço do plugin de push
-             (prioridade maior no intent-filter): chamadas ao vivo vão para a
+        <!-- Remove o serviço do plugin de push do manifest final: a
+             prioridade 100 acima não estava vencendo na hora da entrega e
+             as mensagens iam para ele (que descarta as de chamada em
+             silêncio). Sem ele declarado, só o nosso serviço recebe as
+             mensagens — e ele chama o comportamento do plugin (super) para
+             tudo que não é chamada ao vivo, então nada do push se perde. -->
+        <service
+            android:name="com.capacitorjs.plugins.pushnotifications.MessagingService"
+            tools:node="remove" />
+
+        <!-- Intercepta as mensagens FCM: chamadas ao vivo vão para a
              tela de chamada real; o resto segue o fluxo normal do push. -->
         <service
             android:name="com.redspace.calls.CallMessagingService"
