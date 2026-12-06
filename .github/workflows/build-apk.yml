@@ -1,0 +1,88 @@
+name: Build APK (Redspace Android)
+
+# Gera o APK debug do app Android (Capacitor) a cada push na main que toque no
+# web, e sob demanda. O projeto nativo android/ NÃO é commitado: o CI o gera
+# com `cap add android` + `cap sync android`.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "artifacts/redspace-web/**"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    env:
+      # URL pública da API em produção, embutida no web em build-time
+      # (window.__REDSPACE_API_URL__). Ajuste na variável de repositório
+      # VITE_API_URL (Settings → Variables) se a URL for outra.
+      # Default = hostname padrão do Render para o service `redspace-api`
+      # (NÃO CONFIRMADO — confirme no dashboard do Render).
+      VITE_API_URL: ${{ vars.VITE_API_URL || 'https://redspace-api.onrender.com' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web (Capacitor webDir = dist/public)
+        working-directory: artifacts/redspace-web
+        run: pnpm run build
+
+      - name: Add Android platform (se ainda não existir)
+        working-directory: artifacts/redspace-web
+        run: |
+          if [ ! -d android ]; then npx cap add android; fi
+
+      - name: Generate Android icons & splash
+        working-directory: artifacts/redspace-web
+        run: |
+          pnpm run android:assets:prepare
+          pnpm run android:assets
+
+      - name: Sync Capacitor
+        working-directory: artifacts/redspace-web
+        run: npx cap sync android
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build debug APK
+        working-directory: artifacts/redspace-web/android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: redspace-debug-apk
+          path: artifacts/redspace-web/android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK to "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=artifacts/redspace-web/android/app/build/outputs/apk/debug/app-debug.apk
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --title "Latest APK" --notes "Build automático do APK Android (debug) a partir da main."
+          fi
+          gh release upload latest "$APK" --clobber
