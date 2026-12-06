@@ -49,16 +49,23 @@ img,video{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 .glass{backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);}
 #chat-room{position:fixed;inset:0;background:var(--bg);z-index:100;transform:translateX(100%);transition:transform .3s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;}
 .chat-open{transform:translateX(0)!important;}
-.msg-bubble{max-width:70%;padding:7px 10px 5px;border-radius:16px;font-size:14.5px;line-height:1.42;position:relative;overflow:hidden;-webkit-user-select:none;user-select:none;animation:mi .18s ease both;word-break:break-word;overflow-wrap:break-word;}
-.msg-me{background:rgba(var(--red-rgb),.88);border:1px solid rgba(var(--red-rgb),.6);align-self:flex-end;border-bottom-right-radius:3px;color:#fff;box-shadow:0 2px 12px rgba(0,0,0,.5);}
-.msg-them{background:rgba(28,28,28,.96);align-self:flex-start;border-bottom-left-radius:3px;border:1px solid rgba(255,255,255,.1);box-shadow:0 1px 8px rgba(0,0,0,.5);}
+.msg-bubble{max-width:75%;padding:8px 12px 6px;border-radius:20px;font-size:15px;line-height:1.45;position:relative;overflow:hidden;-webkit-user-select:none;user-select:none;animation:mi .18s ease both;word-break:break-word;overflow-wrap:break-word;}
+.msg-me{background:rgba(var(--red-rgb),.88);border:1px solid rgba(var(--red-rgb),.55);align-self:flex-end;border-bottom-right-radius:4px;color:#fff;box-shadow:0 1px 2px rgba(0,0,0,.35),0 1px 3px rgba(0,0,0,.2);}
+.msg-them{background:var(--bg3);align-self:flex-start;border-bottom-left-radius:4px;border:1px solid var(--border);box-shadow:0 1px 2px rgba(0,0,0,.3),0 1px 3px rgba(0,0,0,.15);}
 .msg-bubble p{pointer-events:none;-webkit-user-select:none;user-select:none;word-break:break-word;overflow-wrap:break-word;white-space:pre-wrap;margin:0;}
-.msg-reaction{display:inline-block;background:#252525;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:2px 8px;font-size:13px;z-index:5;line-height:1.6;box-shadow:0 2px 8px rgba(0,0,0,.55);margin-top:-7px;cursor:default;user-select:none;}
-.msg-me.grp-top{border-top-right-radius:5px;}
-.msg-me.grp-bot{border-bottom-right-radius:5px;}
-.msg-them.grp-top{border-top-left-radius:5px;}
-.msg-them.grp-bot{border-bottom-left-radius:5px;}
-.msg-system{align-self:center;background:rgba(255,255,255,.08);border-radius:12px;padding:4px 16px;font-size:12px;color:var(--text3);text-align:center;margin:8px auto;max-width:88%;word-break:break-word;pointer-events:none;}
+.msg-reaction{display:inline-block;background:var(--bg3);border:1px solid var(--border);border-radius:999px;padding:2px 8px;font-size:13px;z-index:5;line-height:1.6;box-shadow:0 2px 8px rgba(0,0,0,.55);margin-top:-7px;cursor:default;user-select:none;}
+.msg-me.grp-top{border-top-right-radius:6px;}
+.msg-me.grp-bot{border-bottom-right-radius:6px;}
+.msg-them.grp-top{border-top-left-radius:6px;}
+.msg-them.grp-bot{border-bottom-left-radius:6px;}
+.msg-system{align-self:center;background:var(--bg3);border:1px solid var(--border);border-radius:999px;padding:5px 14px;font-size:11.5px;font-weight:600;color:var(--text2);text-align:center;margin:8px auto;max-width:88%;word-break:break-word;pointer-events:none;}
+/* ===== CHAT — MATERIAL 3 (chips de data, ticks, mídia, header, input) ===== */
+.msg-date-chip{align-self:center;background:var(--bg3);border:1px solid var(--border);color:var(--text2);font-size:11.5px;font-weight:700;padding:5px 14px;border-radius:999px;margin:10px auto 6px;box-shadow:0 1px 2px rgba(0,0,0,.25);pointer-events:none;white-space:nowrap;max-width:88%;overflow:hidden;text-overflow:ellipsis;}
+.msg-tick{font-size:11px;letter-spacing:-1px;}
+.msg-bubble:has(>img),.msg-bubble:has(>video){padding:4px;}
+.msg-bubble:has(>img) img,.msg-bubble:has(>video) video{border-radius:14px;}
+#chat-room>header{box-shadow:0 1px 12px rgba(0,0,0,.35);}
+#textarea-wrap-outer:focus-within{border-color:rgba(var(--red-rgb),.55);box-shadow:0 0 0 1px rgba(var(--red-rgb),.25);}
 .fab-menu-item{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:12px;cursor:pointer;font-size:15px;font-weight:700;color:var(--text);transition:background .15s;touch-action:manipulation;}
 .fab-menu-item:hover,.fab-menu-item:active{background:var(--bg3);}
 .view-once-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:800;color:var(--red);opacity:.8;margin-bottom:4px;}
@@ -345,7 +352,7 @@ img[src=""]{display:none;}
 .group-sender-name{font-size:11px;font-weight:800;color:var(--red);margin-left:2px;margin-bottom:3px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 
 /* ===== REPLY CONTEXT IN BUBBLES ===== */
-.reply-ctx{background:rgba(0,0,0,.22);border-left:3px solid rgba(255,255,255,.35);padding:5px 9px;border-radius:8px;margin-bottom:7px;font-size:12px;opacity:.85;cursor:pointer;}
+.reply-ctx{background:rgba(0,0,0,.2);border-left:3px solid var(--red2);padding:6px 10px;border-radius:12px;margin-bottom:7px;font-size:12px;opacity:.9;cursor:pointer;}
 .reply-ctx strong{display:block;font-size:11px;margin-bottom:2px;color:rgba(255,255,255,.7);}
 .reply-ctx span{color:rgba(255,255,255,.55);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:240px;}
 
@@ -415,11 +422,14 @@ img[src=""]{display:none;}
 .sticker-cell .stk-e{font-size:56px;line-height:1;user-select:none;pointer-events:none;}
 .sticker-cell img{width:75%;height:75%;object-fit:contain;pointer-events:none;}
 .sticker-fav-badge{position:absolute;top:3px;right:3px;font-size:10px;line-height:1;}
-/* Sticker bubble in chat - no background */
-.sticker-bubble{background:transparent!important;border:none!important;box-shadow:none!important;padding:2px!important;overflow:visible!important;}
-.sticker-bubble .msg-meta-sticker{font-size:10px;font-weight:600;color:rgba(255,255,255,.45);margin-top:3px;display:flex;align-items:center;gap:3px;}
-.stk-send-img{width:168px;height:168px;object-fit:contain;filter:drop-shadow(0 3px 12px rgba(0,0,0,.55));display:block;border-radius:4px;cursor:pointer;}
-.stk-send-e{font-size:120px;line-height:1;display:block;user-select:none;filter:drop-shadow(0 2px 10px rgba(0,0,0,.4));text-align:center;width:168px;}
+/* Sticker bubble in chat — sem bolha (estilo WhatsApp/Telegram): a bolha abraça
+   o sticker, sem fundo, sem padding e sem esticar; a imagem mantém o aspecto
+   natural (o box quadrado fixo 168×168 com object-fit:contain criava faixas
+   vazias escuras ao redor de stickers retangulares). */
+.sticker-bubble{background:transparent!important;border:none!important;box-shadow:none!important;padding:2px!important;overflow:visible!important;width:fit-content!important;max-width:75%!important;}
+.sticker-bubble .msg-meta-sticker{font-size:10px;font-weight:600;color:var(--text3)!important;margin-top:3px;display:flex;align-items:center;gap:3px;}
+.stk-send-img{width:auto;height:auto;max-width:200px;max-height:220px;object-fit:contain;filter:drop-shadow(0 3px 12px rgba(0,0,0,.55));display:block;border-radius:4px;cursor:pointer;}
+.stk-send-e{font-size:120px;line-height:1;display:block;user-select:none;filter:drop-shadow(0 2px 10px rgba(0,0,0,.4));text-align:center;max-width:200px;}
 /* Sticker info sheet */
 #sticker-info-sheet{position:fixed;inset:0;z-index:5500;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;}
 #sticker-info-sheet.open{display:flex;}
@@ -683,7 +693,7 @@ img[src=""]{display:none;}
       </div>
     </div>
   </header>
-  <div id="msg-container" style="flex:1;overflow-y:auto;overflow-x:hidden;padding:10px 12px;display:flex;flex-direction:column;gap:1px;background-size:cover;background-position:center;"></div>
+  <div id="msg-container" style="flex:1;overflow-y:auto;overflow-x:hidden;padding:12px 14px;display:flex;flex-direction:column;gap:1px;background-size:cover;background-position:center;"></div>
   <div id="group-closed-bar" class="hidden" style="background:var(--bg2);border-top:1px solid var(--border);padding:14px;text-align:center;flex-shrink:0;">
     <p style="font-size:13px;font-weight:600;color:var(--text3);">&#128274; Grupo fechado — apenas admins podem enviar mensagens</p>
   </div>
@@ -740,7 +750,7 @@ img[src=""]{display:none;}
         <svg style="width:22px;height:22px;color:#fff;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
       </button>
     </div>
-    <button id="btn-send" onclick="sendMsg()" class="hidden" style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--red),#b71c1c);display:flex;align-items:center;justify-content:center;border:none;cursor:pointer;flex-shrink:0;transition:transform .15s;touch-action:manipulation;" ontouchstart="this.style.transform='scale(.9)'" ontouchend="this.style.transform='scale(1)'" onmousedown="this.style.transform='scale(.9)'" onmouseup="this.style.transform='scale(1)'">
+    <button id="btn-send" onclick="sendMsg()" class="hidden" style="width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,var(--red),#b71c1c);display:flex;align-items:center;justify-content:center;border:none;cursor:pointer;flex-shrink:0;box-shadow:0 2px 8px rgba(var(--red-rgb),.45);transition:transform .15s;touch-action:manipulation;" ontouchstart="this.style.transform='scale(.9)'" ontouchend="this.style.transform='scale(1)'" onmousedown="this.style.transform='scale(.9)'" onmouseup="this.style.transform='scale(1)'">
       <svg style="width:20px;height:20px;color:#fff;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
     </button>
     <button id="btn-audio" onclick="startRecording()" style="width:44px;height:44px;border-radius:50%;background:var(--bg3);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;color:var(--text3);transition:all .2s;touch-action:manipulation;">
@@ -1678,6 +1688,26 @@ function showToast(msg,type='info'){
 }
 function formatTime(ts){if(!ts)return '';const d=new Date(ts);return d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});}
 function formatDate(ts){if(!ts)return '';const d=new Date(ts),n=new Date();const diff=n-d;if(diff<60000)return 'agora';if(diff<3600000)return Math.floor(diff/60000)+'m';if(diff<86400000)return formatTime(ts);if(diff<604800000)return d.toLocaleDateString('pt-BR',{weekday:'short'});return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});}
+// ====== CHIP DE DATA (Material 3) — uma pílula por dia na lista de mensagens ======
+let _lastMsgDay='';
+function _msgDayKey(ts){const d=new Date(ts||Date.now());return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();}
+function _formatChatDay(ts){
+  const d=new Date(ts||Date.now()),n=new Date();
+  const _dayStart=x=>new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime();
+  const diffDays=Math.round((_dayStart(n)-_dayStart(d))/86400000);
+  if(diffDays<=0)return 'Hoje';
+  if(diffDays===1)return 'Ontem';
+  return d.toLocaleDateString('pt-BR',{day:'2-digit',month:'short',year:'numeric'});
+}
+function _maybeDateChip(ts){
+  const k=_msgDayKey(ts);
+  if(k===_lastMsgDay)return null;
+  _lastMsgDay=k;
+  const chip=document.createElement('div');
+  chip.className='msg-date-chip';
+  chip.textContent=_formatChatDay(ts);
+  return chip;
+}
 function formatSeen(ts){if(!ts)return '';const d=new Date(ts);return d.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});}
 function formatAudioTime(s){s=Math.round(s||0);return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
 function formatFileSize(bytes){
@@ -2835,6 +2865,7 @@ async function openChat(contact){
   const cont=document.getElementById('msg-container');
   cont.innerHTML='';
   _lastDMMsg={isMe:null,wrap:null,t:0};
+  _lastMsgDay='';
   msgs.forEach(m=>addMsg(m,true));
   cont.scrollTop=cont.scrollHeight;
   if(settings.readReceipts!==false)socket.emit('mark_read',{s:contact,r:me});
@@ -2875,6 +2906,7 @@ async function openGroupChat(groupId){
   const cont=document.getElementById('msg-container');
   cont.innerHTML='';
   _lastGrpMsg={who:null,wrap:null,t:0};
+  _lastMsgDay='';
   msgs.forEach(m=>addGroupMsg(m,true));
   cont.scrollTop=cont.scrollHeight;
 }
@@ -3145,7 +3177,7 @@ function addMsg(msg,skipScroll=false){
   const isMe=msg.s===me;
   const wrap=document.createElement('div');
   wrap.id='msg-'+msg.id;
-  wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:2px 0;position:relative;`;
+  wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:3px 0;position:relative;`;
   if(isMe)wrap.classList.add('msg-wrap-me');
 
   const bubble=document.createElement('div');
@@ -3333,7 +3365,7 @@ function addMsg(msg,skipScroll=false){
       stickerEl=document.createElement('img');
       stickerEl.className='stk-send-img';
       stickerEl.src=mediaUrl(src);stickerEl.alt='Sticker';stickerEl.draggable=false;
-      stickerEl.onerror=function(){this.style.cssText='width:168px;height:168px;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
+      stickerEl.onerror=function(){this.style.cssText='max-width:200px;max-height:220px;width:auto;height:auto;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
       stickerEl.addEventListener('contextmenu',e=>e.preventDefault());
     }
     _addStickerChatPress(stickerEl,src);
@@ -3371,6 +3403,7 @@ function addMsg(msg,skipScroll=false){
     tick.style.color=msg.status>=2?'#7bd3fc':'rgba(255,255,255,.4)';
     meta.appendChild(tick);
   }
+  if(msg.type==='sticker')meta.classList.add('msg-meta-sticker');
   bubble.appendChild(meta);
 
   wrap.appendChild(bubble);
@@ -3385,6 +3418,8 @@ function addMsg(msg,skipScroll=false){
   wrap.addEventListener('pointerup',msgPressEnd);
   wrap.addEventListener('pointercancel',msgPressEnd);}
 
+  const _dc=_maybeDateChip(_now);
+  if(_dc)document.getElementById('msg-container').appendChild(_dc);
   document.getElementById('msg-container').appendChild(wrap);
   if(!skipScroll)document.getElementById('msg-container').scrollTop=9e9;
 }
@@ -3426,7 +3461,7 @@ function addGroupMsg(msg,skipScroll=false){
   const _isGrp=_lastGrpMsg.wrap&&_lastGrpMsg.who===_grpWho&&(_now-_lastGrpMsg.t)<_GRP_WINDOW;
   const wrap=document.createElement('div');
   wrap.id='msg-'+msg.id;
-  wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:${_isGrp?'1px':'2px'} 0;position:relative;`;
+  wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:${_isGrp?'1px':'3px'} 0;position:relative;`;
   if(isMe)wrap.classList.add('msg-wrap-me');
 
   if(!isMe){
@@ -3528,6 +3563,8 @@ function addGroupMsg(msg,skipScroll=false){
   wrap.addEventListener('pointerup',msgPressEnd);
   wrap.addEventListener('pointercancel',msgPressEnd);}
 
+  const _dc2=_maybeDateChip(_now);
+  if(_dc2)document.getElementById('msg-container').appendChild(_dc2);
   document.getElementById('msg-container').appendChild(wrap);
   if(!skipScroll)document.getElementById('msg-container').scrollTop=9e9;
 }
@@ -3581,7 +3618,7 @@ function _fillGroupBubble(bubble,msg){
       stickerEl2=document.createElement('span');stickerEl2.className='stk-send-e';stickerEl2.textContent=src;
     }else{
       stickerEl2=document.createElement('img');stickerEl2.className='stk-send-img';stickerEl2.src=mediaUrl(src);stickerEl2.alt='Sticker';stickerEl2.draggable=false;
-      stickerEl2.onerror=function(){this.style.cssText='width:168px;height:168px;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
+      stickerEl2.onerror=function(){this.style.cssText='max-width:200px;max-height:220px;width:auto;height:auto;opacity:.2;filter:grayscale(1);';this.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%23aaa"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>';};
       stickerEl2.addEventListener('contextmenu',e=>e.preventDefault());
     }
     _addStickerChatPress(stickerEl2,src);
@@ -3610,6 +3647,7 @@ function _fillGroupBubble(bubble,msg){
     tick.style.color='rgba(255,255,255,.4)';
     meta.appendChild(tick);
   }
+  if(msg.type==='sticker')meta.classList.add('msg-meta-sticker');
   bubble.appendChild(meta);
 }
 
