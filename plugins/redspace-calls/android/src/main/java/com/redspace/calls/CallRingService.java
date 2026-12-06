@@ -48,7 +48,10 @@ public class CallRingService extends Service {
         stopSelf();
     };
 
-    public static void start(Context context, Map<String, String> data) {
+    /** Inicia o serviço de toque. Retorna false se o sistema recusou o start
+     *  (ex.: restrição de segundo plano) — quem chama mostra a notificação
+     *  de fallback nesse caso, em vez de silêncio. */
+    public static boolean start(Context context, Map<String, String> data) {
         Intent intent = new Intent(context, CallRingService.class);
         intent.putExtra("caller", data.get("sender"));
         intent.putExtra("callerName", data.get("callerName"));
@@ -56,9 +59,12 @@ public class CallRingService extends Service {
         intent.putExtra("type", data.get("callType"));
         try {
             ContextCompat.startForegroundService(context, intent);
-        } catch (Exception ignored) {
+            return true;
+        } catch (Exception e) {
             // Android 12+ pode recusar o start em segundo plano fora das
             // exceções — mensagem FCM de alta prioridade normalmente permite.
+            CallDebugPing.ping(context, "startForegroundService_denied", data, String.valueOf(e));
+            return false;
         }
     }
 
@@ -115,19 +121,42 @@ public class CallRingService extends Service {
         stopRingtone();
         handler.removeCallbacks(stopTimeout);
 
-        Notification notification = buildCallNotification(caller, callerName, callee, isVideo);
+        CallDebugPing.ping(getApplicationContext(), "service_started", null, caller);
+        Notification notification;
+        try {
+            notification = buildCallNotification(caller, callerName, callee, isVideo);
+        } catch (Exception e) {
+            CallDebugPing.ping(getApplicationContext(), "notification_build_failed", null, String.valueOf(e));
+            showFallback(caller, callerName, callee);
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         try {
             ServiceCompat.startForeground(
                     this, NOTIFICATION_ID, notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL);
+            CallDebugPing.ping(getApplicationContext(), "foreground_ok", null, caller);
         } catch (Exception e) {
             // Sem foreground não dá para manter o toque vivo: desiste.
+            CallDebugPing.ping(getApplicationContext(), "foreground_failed", null, String.valueOf(e));
+            showFallback(caller, callerName, callee);
             stopSelf();
             return START_NOT_STICKY;
         }
         startRingtone();
         handler.postDelayed(stopTimeout, RING_TIMEOUT_MS);
         return START_NOT_STICKY;
+    }
+
+    private void showFallback(String caller, String callerName, String callee) {
+        try {
+            java.util.Map<String, String> data = new java.util.HashMap<>();
+            data.put("sender", caller != null ? caller : "");
+            data.put("callerName", callerName != null ? callerName : "");
+            data.put("callee", callee != null ? callee : "");
+            CallFallbackNotification.show(getApplicationContext(), data);
+        } catch (Exception ignored) {
+        }
     }
 
     @Override

@@ -5362,6 +5362,16 @@ app.post("/api/calls/reject", async (req: any, res: any) => {
   res.json({ ok: true });
 });
 
+// Diagnóstico do caminho nativo de chamada no APK: o serviço do plugin
+// avisa cada etapa (mensagem recebida, toque iniciado, falha) para o
+// servidor, que registra no log. Sem isso não dá para ver no aparelho o que
+// aconteceu com o app fechado. Sem auth: só registra texto de diagnóstico.
+app.post("/api/calls/debug", async (req: any, res: any) => {
+  const b = req.body || {};
+  console.error(`[calls/debug] stage=${String(b.stage || "?")} type=${String(b.type || "?")} isLiveCall=${String(b.isLiveCall || "?")} foreground=${String(b.foreground || "?")} detail=${String(b.detail || "").slice(0, 200)}`);
+  res.json({ ok: true });
+});
+
 app.get("/api/healthz", (_req, res) => {
   res.json({ ok: true });
 });
