@@ -1,3 +1,8 @@
+ext {
+    androidxCoreVersion = project.hasProperty('androidxCoreVersion') ? rootProject.ext.androidxCoreVersion : '1.17.0'
+    firebaseMessagingVersion = project.hasProperty('firebaseMessagingVersion') ? rootProject.ext.firebaseMessagingVersion : '25.0.1'
+}
+
 buildscript {
     repositories {
         google()
@@ -38,4 +43,9 @@ dependencies {
     // Para estender o MessagingService do plugin de push e interceptar só as
     // mensagens de chamada (o resto segue o comportamento normal dele).
     implementation project(':capacitor-push-notifications')
+    // Dependências diretas: as `implementation` do plugin de push não são
+    // transitivas, então sem estas o compilador não acha NotificationCompat,
+    // ServiceCompat, ContextCompat nem a hierarquia do FirebaseMessagingService.
+    implementation "androidx.core:core:$androidxCoreVersion"
+    implementation "com.google.firebase:firebase-messaging:$firebaseMessagingVersion"
 }
