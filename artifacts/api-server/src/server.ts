@@ -806,11 +806,16 @@ async function sendPushToUser(username: string, payload: object): Promise<{ sent
           conversationType,
           conversationId,
         };
+        // Chamadas usam o canal dedicado "redspace_calls" (importância máxima
+        // + toque longo), para tocar com som mesmo com o app fechado.
+        const isCall = String(p.type || "") === "call";
         const resp = await fcmMessaging.sendEachForMulticast({
           tokens,
           notification: { title: String(p.title || "REDSPACE"), body: String(p.body || "Nova mensagem") },
           data,
-          android: { priority: "high" },
+          android: isCall
+            ? { priority: "high", notification: { channelId: "redspace_calls", sound: "ringtone.wav", notificationPriority: "PRIORITY_MAX", visibility: "PRIVATE" } }
+            : { priority: "high" },
         });
         resp.responses.forEach((r: any, i: number) => {
           if (r.success) {

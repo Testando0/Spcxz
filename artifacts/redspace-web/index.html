@@ -8328,10 +8328,17 @@ window.onload=function(){
           try{
             if(d.conversationType==='group'&&d.conversationId)openGroupChat(d.conversationId);
             else if(d.conversationType==='dm'&&d.conversationId)openChat(d.conversationId);
-            else if(d.type==='call'&&d.from)openChat(d.from);
+            else if(d.type==='call'&&(d.conversationId||d.sender||d.from))openChat(d.conversationId||d.sender||d.from);
           }catch(_){}
         });
       }
+      // Canal dedicado de chamadas: importância máxima + toque longo, para a
+      // chamada tocar com som mesmo com o app fechado. O som vem de
+      // res/raw/ringtone.wav (copiado no CI). Se o canal já existir, a
+      // chamada não muda nada (canais são imutáveis no Android).
+      try{
+        await _fcmTimeout(PN.createChannel({id:'redspace_calls',name:'Chamadas',description:'Toque de chamadas recebidas',importance:5,sound:'ringtone.wav',vibration:true,lights:true,visibility:1}),8000,'Criar canal de chamadas');
+      }catch(_){/* sem canal de chamadas, o push cai no canal padrão */}
       // Sem gesto do usuário, só registrar se a permissão já foi concedida
       // (Android 13+ exige a permissão POST_NOTIFICATIONS; pedir sem gesto
       // pode ser ignorado pelo sistema).
