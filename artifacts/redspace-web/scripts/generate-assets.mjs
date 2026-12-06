@@ -9,7 +9,7 @@
 // @capacitor/assets e pedimos o sharp a partir dele — funciona no layout
 // do pnpm, que é o instalador usado aqui e no CI.
 import { createRequire } from "node:module";
-import { realpathSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -30,6 +30,11 @@ const OUT = path.join(webDir, "assets");
 const SYMBOL_CROP = { left: 50, top: 130, width: 380, height: 200 };
 
 async function main() {
+  // O diretório de saída não existe num checkout limpo (assets/ é gerado
+  // e ignorado pelo git); sem ele o sharp falha com "No such file or
+  // directory" ao escrever o primeiro arquivo.
+  mkdirSync(OUT, { recursive: true });
+
   const logo = sharp(LOGO);
   const meta = await logo.metadata();
   if (meta.width !== 512 || meta.height !== 512) {
