@@ -73,7 +73,13 @@ jobs:
             echo "GOOGLE_SERVICES_JSON vazio — pulando (build sem Firebase)"
           fi
 
-      - name: Set up JDK 21
+      - name: Generate ringtone (res/raw)
+        working-directory: artifacts/redspace-web
+        run: |
+          mkdir -p android/app/src/main/res/raw
+          python3 ../../scripts/generate-ringtone.py android/app/src/main/res/raw/ringtone.wav
+                                          
+                                          - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
