@@ -1135,6 +1135,9 @@ const loadUsersFromDB = async (): Promise<void> => {
   await migrateAudioFiles();
   _loadPendingQueueFromDisk();
   await syncLocalFilesToGCS();
+  // yt-dlp (melhor download de áudio do YouTube) em segundo plano: baixa o
+  // binário se ainda não existir. Fire-and-forget — nunca trava a inicialização.
+  void ensureYtDlp();
   console.log(`[users] loaded ${_usersCache.length} user(s) from PostgreSQL`);
 };
 
@@ -1461,6 +1464,75 @@ async function convertAudioToMp3(urlPath: string): Promise<string> {
   });
 }
 
+// ── yt-dlp (melhor download de áudio do YouTube) ────────────────────────
+// O binário (41MB) não pode ser commitado pelo push-files, então ele é
+// baixado na inicialização do servidor (DATA_DIR é disco local do Render —
+// some a cada deploy/reinício e é baixado de novo). O ytdl-core resolve a
+// maioria dos vídeos, mas falha em clipes oficiais/VEVO ("Could not prepare
+// player"); o yt-dlp resolve esses casos. Sem --no-check-certificates: no
+// Render os certificados são normais (a flag só existia para o proxy local).
+const YTDLP_BIN = path.join(DATA_DIR, "yt-dlp");
+const YTDLP_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux";
+let _ytDlpDownload: Promise<void> | null = null;
+
+async function ensureYtDlp(): Promise<void> {
+  if (_ytDlpDownload) return _ytDlpDownload;
+  _ytDlpDownload = (async () => {
+    try {
+      if (fs.existsSync(YTDLP_BIN)) {
+        try { fs.chmodSync(YTDLP_BIN, 0o755); } catch {}
+        console.log("[yt-dlp] binário já presente");
+        return;
+      }
+      console.log("[yt-dlp] baixando binário...");
+      const res = await fetch(YTDLP_URL, { signal: AbortSignal.timeout(120000) });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length < 1000000) throw new Error(`binário suspeito (${buf.length} bytes)`);
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(YTDLP_BIN, buf);
+      fs.chmodSync(YTDLP_BIN, 0o755);
+      console.log(`[yt-dlp] binário baixado (${buf.length} bytes)`);
+    } catch (e: any) {
+      console.error("[yt-dlp] não foi possível obter o binário:", e?.message || e);
+    }
+  })();
+  return _ytDlpDownload;
+}
+
+// Baixa o áudio com yt-dlp (primeira tentativa). Devolve o caminho
+// /uploads/...mp3 ou "" se falhar (o chamador cai para o ytdl-core).
+async function _downloadWithYtDlp(videoId: string, baseName: string): Promise<string> {
+  if (!fs.existsSync(YTDLP_BIN)) { console.error("[yt-dlp] binário ausente, pulando para ytdl-core"); return ""; }
+  const url = `https://www.youtube.com/watch?v=${videoId}`;
+  const filename = `${baseName}.mp3`;
+  const absPath = path.join(UPLOADS_DIR, filename);
+  const urlPath = `/uploads/${filename}`;
+  if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  return new Promise((resolve) => {
+    const proc = spawn(YTDLP_BIN, ["-f", "bestaudio", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", "-o", absPath, url]);
+    let errOut = "";
+    proc.stderr?.on("data", (d: Buffer) => { errOut += d.toString(); });
+    const timer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch {} console.error("[yt-dlp] timeout de 120s para", videoId); resolve(""); }, 120000);
+    proc.on("close", async (code: number) => {
+      clearTimeout(timer);
+      if (code === 0 && fs.existsSync(absPath) && fs.statSync(absPath).size > 0) {
+        console.log(`[yt-dlp] baixado ${filename} (${fs.statSync(absPath).size} bytes)`);
+        try {
+          const buf = fs.readFileSync(absPath);
+          await gcsUploadWithRetry(buf, `uploads/${filename}`, "audio/mpeg", 5, absPath);
+        } catch (e: any) { console.error("[yt-dlp] durabilidade falhou:", e?.message || e); }
+        resolve(urlPath);
+      } else {
+        console.error(`[yt-dlp] falhou para ${videoId} (code=${code}):`, errOut.slice(-500));
+        try { fs.unlinkSync(absPath); } catch {}
+        resolve("");
+      }
+    });
+    proc.on("error", (e: any) => { clearTimeout(timer); console.error("[yt-dlp] spawn error:", e.message); resolve(""); });
+  });
+}
+
 // ── Download de áudio do YouTube com @distube/ytdl-core ──────────────────
 // Baixa o áudio (audioonly, melhor qualidade), salva em uploads/, converte
 // para mp3 com ffmpeg e garante durabilidade (GCS/outbox). Devolve o caminho
@@ -1470,6 +1542,9 @@ async function _downloadYoutubeAudioToMp3(videoId: string): Promise<string> {
   const url = `https://www.youtube.com/watch?v=${videoId}`;
   const uniqueId = Math.random().toString(36).substring(2, 15);
   const baseName = `music_kuromi_${Date.now()}_${uniqueId}`;
+  // yt-dlp primeiro: resolve vídeos (clipes oficiais/VEVO) que o ytdl-core não consegue.
+  const viaYtDlp = await _downloadWithYtDlp(videoId, baseName);
+  if (viaYtDlp) return viaYtDlp;
   try {
     const yt = new Ytdl();
     const info = await yt.getInfo(url);
