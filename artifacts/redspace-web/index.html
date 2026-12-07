@@ -3100,6 +3100,7 @@ function _navSameState(a,b){
   if(a.s!==b.s) return false;
   if(a.s==='chat') return a.id===b.id && !!a.isGroup===!!b.isGroup;
   if(a.s==='cinema-room') return a.code===b.code;
+  if(a.s==='tab') return a.tab===b.tab;
   return true;
 }
 function _navIsCallActive(){
@@ -3150,6 +3151,8 @@ function _navShowState(st){
       enterCinemaRoom(st.room);
     }else if(st.s==='cinema'){
       openCinema();
+    }else if(st.s==='tab' && st.tab){
+      switchTab(st.tab);
     }else if(st.s==='archived'){
       showArchivedChats();
     }else{
@@ -3193,6 +3196,25 @@ function _navHasOpenOverlay(){
   }catch(e){}
   return false;
 }
+function _navIsOnHomeScreen(){
+  // Só é tela principal se o estado diz home E nenhuma tela cheia estiver
+  // visível de fato (rede de segurança caso o estado dessincronize).
+  try{
+    if(_navCurrent && _navCurrent.s!=='home') return false;
+    var cr=document.getElementById('chat-room');
+    if(cr && cr.classList.contains('chat-open')) return false;
+    var cs=document.getElementById('cinema-screen');
+    if(cs && cs.style.display && cs.style.display!=='none') return false;
+    var crs=document.getElementById('cinema-room-screen');
+    if(crs && crs.style.display && crs.style.display!=='none') return false;
+    var tabs=['chats','status','friends','settings','archived'];
+    for(var i=0;i<tabs.length;i++){
+      var el=document.getElementById('tab-'+tabs[i]);
+      if(el && !el.classList.contains('hidden') && tabs[i]!=='chats') return false;
+    }
+    return true;
+  }catch(e){ return !_navCurrent || _navCurrent.s==='home'; }
+}
 (function _setupAndroidBackButton(){
   try{
     if(!window.Capacitor || !window.Capacitor.registerPlugin) return;
@@ -3203,9 +3225,8 @@ function _navHasOpenOverlay(){
       try{
         // Durante uma call ativa, o voltar não faz nada.
         if(_navIsCallActive()) return;
-        var _onHome = !_navCurrent || _navCurrent.s==='home';
         // Na tela principal, sem nada aberto: fecha o app.
-        if(_onHome && !_navHasOpenOverlay()){
+        if(_navIsOnHomeScreen() && !_navHasOpenOverlay()){
           try{ _AppPlugin.exitApp(); }catch(e){}
           return;
         }
@@ -4756,6 +4777,17 @@ function switchTab(tab){
   if(tab==='friends')buildFriendsTab();
   const titles={chats:'REDSPACE',status:'Status',settings:'Perfil',friends:'Amigos'};
   document.querySelector('#main-header h1').textContent=titles[tab]||'REDSPACE';
+  // Navegação: abas diferentes de chats empilham um estado, para o botão
+  // voltar do celular voltar para a aba anterior (como no WhatsApp) em vez
+  // de fechar o app. A aba chats é a tela principal e não empilha.
+  if(!_navRestoring){
+    if(tab!=='chats' && !_navSameState(_navCurrent,{s:'tab',tab:tab})){
+      _navPush({s:'tab',tab:tab});
+    }else if(tab==='chats' && _navCurrent && _navCurrent.s==='tab'){
+      // Voltou para a aba principal por toque: sincroniza o estado sem empilhar.
+      _navCurrent={s:'home'};
+    }
+  }
 }
 function toggleFabMenu(){
   const m=document.getElementById('fab-menu');
