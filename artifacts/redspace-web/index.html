@@ -1923,11 +1923,12 @@ async function removeChatWallpaper(){
 function confirmClearChat(){
   document.getElementById('call-menu')?.classList.remove('open');
   if(!activeChat)return showToast('Abra uma conversa para limpar','info');
-  if(isGroupChat&&!isGroupAdmin)return showToast('Só administradores podem limpar o grupo','error');
   const name=isGroupChat?(currentGroupData?.name||'este grupo'):((window._dnCache&&window._dnCache[activeChat])||activeChat);
   showConfirm(`Apagar todas as mensagens de ${name}? Esta ação não pode ser desfeita.`,()=>{
     if(isGroupChat)socket.emit('clear_group_chat',{username:me,group_id:currentGroupId});
     else socket.emit('clear_chat',{username:me,contact:activeChat});
+    document.getElementById('msg-container').innerHTML='';
+    if(isGroupChat)_lastGrpMsg={who:null,wrap:null,t:0};else _lastDMMsg={isMe:null,wrap:null,t:0};
   },'Apagar tudo',true);
 }
 document.addEventListener('click',()=>{

@@ -593,6 +593,17 @@ const _pgInit = async (): Promise<void> => {
         PRIMARY KEY (username, chat_key)
       )`);
 
+    // "Limpar conversa" por usuário (como no WhatsApp): guarda o momento do
+    // clear; o histórico passa a excluir as mensagens até esse momento só
+    // para esse usuário. cleared_at é TEXT (ISO) como messages.time, para a
+    // comparação ser por string. Nada é apagado do banco compartilhado.
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS chat_clears (
+        username TEXT NOT NULL, chat_key TEXT NOT NULL,
+        cleared_at TEXT NOT NULL,
+        PRIMARY KEY (username, chat_key)
+      )`);
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS cinema_rooms (
         code TEXT PRIMARY KEY, name TEXT NOT NULL, created_by TEXT NOT NULL,
@@ -3810,36 +3821,30 @@ io.on("connection", (socket: any) => {
     });
   });
 
-  // Limpar conversa: apaga TODAS as mensagens da conversa, para todos.
-  // DM: qualquer um dos dois participantes pode limpar (apaga para os dois).
-  // Grupo: só admin ou criador pode limpar (apaga para todos os membros).
+  // Limpar conversa (só para quem tocou, como no WhatsApp): registra o momento
+  // do clear para esse usuário. O histórico passa a excluir as mensagens até
+  // esse momento só para ele. Nada é apagado do banco compartilhado.
   socket.on("clear_chat", (data: any) => {
     const username = (data.username || "").toLowerCase().trim();
     const contact = (data.contact || "").toLowerCase().trim();
     if (!username || !contact || username === contact) return;
-    db.run(`DELETE FROM messages WHERE (s = ? AND r = ?) OR (s = ? AND r = ?)`, [username, contact, contact, username], (err: any) => {
+    const now = new Date().toISOString();
+    db.run(`INSERT INTO chat_clears (username, chat_key, cleared_at) VALUES (?, ?, ?) ON CONFLICT (username, chat_key) DO UPDATE SET cleared_at = EXCLUDED.cleared_at`, [username, "dm:" + contact, now], (err: any) => {
       if (err) return;
-      [username, contact].forEach((u) => {
-        if (onlineUsers.has(u)) onlineUsers.get(u)!.forEach((sid) => io.to(sid).emit("chat_cleared", { with: u === username ? contact : username }));
-      });
+      if (onlineUsers.has(username)) onlineUsers.get(username)!.forEach((sid) => io.to(sid).emit("chat_cleared", { with: contact }));
     });
   });
 
+  // Limpar grupo (só para quem tocou, como no WhatsApp): qualquer membro pode
+  // limpar a própria visão; nada é apagado do banco compartilhado.
   socket.on("clear_group_chat", (data: any) => {
     const username = (data.username || "").toLowerCase().trim();
     const group_id = data.group_id;
     if (!username || !group_id) return;
-    db.get(`SELECT gm.role, g.created_by FROM group_members gm JOIN groups g ON g.group_id = gm.group_id WHERE gm.group_id = ? AND gm.username = ?`, [group_id, username], (_err: any, mem: any) => {
-      const isAdminOrOwner = mem && (mem.role === "admin" || (mem.created_by || "").toLowerCase() === username);
-      if (!isAdminOrOwner) return;
-      db.run(`DELETE FROM group_messages WHERE group_id = ?`, [group_id], (err: any) => {
-        if (err) return;
-        db.all(`SELECT username FROM group_members WHERE group_id = ?`, [group_id], (_e: any, members: any[]) => {
-          if (members) members.forEach((m) => {
-            if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("group_chat_cleared", { group_id }));
-          });
-        });
-      });
+    const now = new Date().toISOString();
+    db.run(`INSERT INTO chat_clears (username, chat_key, cleared_at) VALUES (?, ?, ?) ON CONFLICT (username, chat_key) DO UPDATE SET cleared_at = EXCLUDED.cleared_at`, [username, "group:" + group_id, now], (err: any) => {
+      if (err) return;
+      if (onlineUsers.has(username)) onlineUsers.get(username)!.forEach((sid) => io.to(sid).emit("group_chat_cleared", { group_id }));
     });
   });
 
@@ -4574,8 +4579,12 @@ app.post("/messages/:id/viewed", (req: any, res: any) => {
 });
 
 app.get("/messages/:u1/:u2", (req, res) => {
-  db.all("SELECT * FROM messages WHERE (s=? AND r=?) OR (s=? AND r=?) ORDER BY time ASC",
-    [req.params.u1.toLowerCase(), req.params.u2.toLowerCase(), req.params.u2.toLowerCase(), req.params.u1.toLowerCase()],
+  const u1 = req.params.u1.toLowerCase(), u2 = req.params.u2.toLowerCase();
+  // Exclui as mensagens até o clear de quem pediu (u1 é sempre o próprio
+  // usuário). Sem clear registrado, nada muda. O outro participante continua
+  // vendo tudo, porque o filtro usa só o clear de u1.
+  db.all("SELECT * FROM messages WHERE ((s=? AND r=?) OR (s=? AND r=?)) AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = ? AND cc.chat_key = ? AND messages.time <= cc.cleared_at) ORDER BY time ASC",
+    [u1, u2, u2, u1, u1, "dm:" + u2],
     (_e: any, r: any) => res.json(r || []));
 });
 
@@ -5079,9 +5088,10 @@ app.post("/groups/:group_id/toggle-close", (req, res) => {
 });
 
 app.get("/groups/:group_id/messages", (req, res) => {
-  db.all(`SELECT * FROM group_messages WHERE group_id = ? ORDER BY time ASC`, [req.params.group_id], (_err: any, rows: any) => {
+  const viewer = String(req.query.username || "").toLowerCase().trim();
+  // Exclui as mensagens até o clear daquele usuário (só a visão dele).
+  db.all(`SELECT * FROM group_messages WHERE group_id = ? AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = ? AND cc.chat_key = ? AND group_messages.time <= cc.cleared_at) ORDER BY time ASC`, [req.params.group_id, viewer, "group:" + req.params.group_id], (_err: any, rows: any) => {
     if (_err) return void res.status(500).json([]);
-    const viewer = String(req.query.username || "").toLowerCase().trim();
     const allRows = rows || [];
     Promise.all(allRows.map(async (row: any) => {
       if (row.type !== "poll") return row;
