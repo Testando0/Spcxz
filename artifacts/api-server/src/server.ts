@@ -12,7 +12,6 @@ import { S3Client, PutObjectCommand, HeadObjectCommand, GetObjectCommand } from 
 import webpush from "web-push";
 import admin from "firebase-admin";
 import ytSearch from "yt-search";
-import { Ytdl, Quality, chooseFormat } from "@distube/ytdl-core";
 import { v2 as cloudinary } from "cloudinary";
 
 interface AdminUser {
@@ -1154,9 +1153,6 @@ const loadUsersFromDB = async (): Promise<void> => {
   await migrateAudioFiles();
   _loadPendingQueueFromDisk();
   await syncLocalFilesToGCS();
-  // yt-dlp (melhor download de áudio do YouTube) em segundo plano: baixa o
-  // binário se ainda não existir. Fire-and-forget — nunca trava a inicialização.
-  void ensureYtDlp();
   console.log(`[users] loaded ${_usersCache.length} user(s) from PostgreSQL`);
 };
 
@@ -1241,6 +1237,17 @@ const _activeGroupCalls = new Map<string, {
   type: "voice" | "video";
   caller: string;
   participants: Set<string>;
+  // Sessão de música da Kuromi tocando nesta call (via player do YouTube,
+  // sem baixar nada). Nulo quando não há música tocando.
+  music?: {
+    videoId: string;
+    title: string;
+    channel: string;
+    duration: string;
+    thumbnail: string;
+    by: string;
+    started_at: number;
+  } | null;
 }>();
 function _storePendingOffer(callee: string, data: any) {
   const existing = _pendingCallOffers.get(callee);
@@ -1531,210 +1538,6 @@ async function convertAudioToMp3(urlPath: string): Promise<string> {
   });
 }
 
-// ── yt-dlp (melhor download de áudio do YouTube) ────────────────────────
-// O binário (41MB) não pode ser commitado pelo push-files, então ele é
-// baixado na inicialização do servidor (DATA_DIR é disco local do Render —
-// some a cada deploy/reinício e é baixado de novo). O ytdl-core resolve a
-// maioria dos vídeos, mas falha em clipes oficiais/VEVO ("Could not prepare
-// player"); o yt-dlp resolve esses casos. Sem --no-check-certificates: no
-// Render os certificados são normais (a flag só existia para o proxy local).
-const YTDLP_BIN = path.join(DATA_DIR, "yt-dlp");
-const YTDLP_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux";
-let _ytDlpDownload: Promise<void> | null = null;
-
-async function ensureYtDlp(): Promise<void> {
-  if (_ytDlpDownload) return _ytDlpDownload;
-  _ytDlpDownload = (async () => {
-    try {
-      if (fs.existsSync(YTDLP_BIN)) {
-        try { fs.chmodSync(YTDLP_BIN, 0o755); } catch {}
-        console.log("[yt-dlp] binário já presente");
-        return;
-      }
-      console.log("[yt-dlp] baixando binário...");
-      const res = await fetch(YTDLP_URL, { signal: AbortSignal.timeout(120000) });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length < 1000000) throw new Error(`binário suspeito (${buf.length} bytes)`);
-      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(YTDLP_BIN, buf);
-      fs.chmodSync(YTDLP_BIN, 0o755);
-      console.log(`[yt-dlp] binário baixado (${buf.length} bytes)`);
-    } catch (e: any) {
-      console.error("[yt-dlp] não foi possível obter o binário:", e?.message || e);
-    }
-  })();
-  return _ytDlpDownload;
-}
-
-// ── Download de áudio via API Bronxys ─────────────────────────────────────
-// Primeira tentativa do /play: a API baixa o áudio no lugar dos módulos
-// (o YouTube bloqueia o IP do Render e os módulos falham lá). A chave vem
-// de BRONXYS_API_KEY (env) — nunca escreva a chave no código.
-// Formato da resposta de sucesso é desconhecido — trata de forma defensiva:
-// (a) corpo binário/áudio → salva direto; (b) JSON com URL → baixa da URL;
-// (c) {"erro": ...} → loga e devolve "" (o chamador cai para o yt-dlp).
-function _bronxysFindUrl(data: any): string {
-  if (!data || typeof data !== "object") return "";
-  if (Array.isArray(data)) {
-    for (const item of data) {
-      const u = _bronxysFindUrl(item);
-      if (u) return u;
-    }
-    return "";
-  }
-  const keys = ["url", "audio", "download", "link", "download_url", "audio_url", "file", "src", "resultado", "result", "data"];
-  for (const k of keys) {
-    const v = data[k];
-    if (typeof v === "string" && /^https?:\/\//.test(v)) return v;
-    if (v && typeof v === "object") {
-      const nested = _bronxysFindUrl(v);
-      if (nested) return nested;
-    }
-  }
-  return "";
-}
-
-async function _bronxysSaveBuffer(buf: Buffer, baseName: string): Promise<string> {
-  if (!buf || buf.length === 0) return "";
-  const filename = `${baseName}.mp3`;
-  const absPath = path.join(UPLOADS_DIR, filename);
-  const urlPath = `/uploads/${filename}`;
-  if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  fs.writeFileSync(absPath, buf);
-  try { await gcsUploadWithRetry(buf, `uploads/${filename}`, "audio/mpeg", 5, absPath); } catch (e: any) { console.error("[Bronxys /play] durabilidade falhou:", e?.message || e); }
-  console.log(`[Bronxys /play] baixado ${filename} (${buf.length} bytes)`);
-  return urlPath;
-}
-
-async function _downloadWithBronxys(nomeUrl: string, baseName: string): Promise<string> {
-  const apiKey = process.env.BRONXYS_API_KEY;
-  if (!apiKey) { console.error("[Bronxys /play] BRONXYS_API_KEY não configurada"); return ""; }
-  if (!nomeUrl) return "";
-  const endpoint = `https://api.bronxyshost.com.br/api-bronxys/play?nome_url=${encodeURIComponent(nomeUrl)}&apikey=${encodeURIComponent(apiKey)}`;
-  try {
-    const res = await fetch(endpoint, { signal: AbortSignal.timeout(60000) });
-    const contentType = res.headers.get("content-type") || "";
-    const buf = Buffer.from(await res.arrayBuffer());
-    const preview = buf.toString("utf8").slice(0, 300);
-    console.log(`[Bronxys /play] nome_url=${nomeUrl.slice(0, 80)} HTTP ${res.status} content-type=${contentType} body(300)=${preview}`);
-    if (!res.ok) return "";
-    // (b/c) JSON: erro da API ou URL de download
-    if (contentType.includes("json") || preview.trimStart().startsWith("{")) {
-      let data: any = null;
-      try { data = JSON.parse(buf.toString("utf8")); } catch {}
-      if (data) {
-        if (data.erro || data.error) { console.error("[Bronxys /play] erro da API:", data.erro || data.error); return ""; }
-        const url = _bronxysFindUrl(data);
-        if (url) {
-          console.log(`[Bronxys /play] URL de download encontrada no JSON: ${url.slice(0, 120)}`);
-          try {
-            const dlRes = await fetch(url, { signal: AbortSignal.timeout(60000) });
-            if (!dlRes.ok) { console.error("[Bronxys /play] download da URL falhou HTTP", dlRes.status); return ""; }
-            return _bronxysSaveBuffer(Buffer.from(await dlRes.arrayBuffer()), baseName);
-          } catch (e: any) { console.error("[Bronxys /play] falha ao baixar da URL:", e?.message || e); return ""; }
-        }
-        console.error("[Bronxys /play] JSON sem URL de download conhecida");
-        return "";
-      }
-    }
-    // (a) corpo binário/áudio — salva direto como mp3
-    return _bronxysSaveBuffer(buf, baseName);
-  } catch (e: any) {
-    console.error("[Bronxys /play] falha na chamada:", e?.message || e);
-    return "";
-  }
-}
-
-// Baixa o áudio com yt-dlp (primeira tentativa). Devolve o caminho
-// /uploads/...mp3 ou "" se falhar (o chamador cai para o ytdl-core).
-async function _downloadWithYtDlp(videoId: string, baseName: string): Promise<string> {
-  if (!fs.existsSync(YTDLP_BIN)) { console.error("[yt-dlp] binário ausente, pulando para ytdl-core"); return ""; }
-  const url = `https://www.youtube.com/watch?v=${videoId}`;
-  const filename = `${baseName}.mp3`;
-  const absPath = path.join(UPLOADS_DIR, filename);
-  const urlPath = `/uploads/${filename}`;
-  if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-  return new Promise((resolve) => {
-    const proc = spawn(YTDLP_BIN, ["-f", "bestaudio", "--extract-audio", "--audio-format", "mp3", "--audio-quality", "0", "-o", absPath, url]);
-    let errOut = "";
-    proc.stderr?.on("data", (d: Buffer) => { errOut += d.toString(); });
-    const timer = setTimeout(() => { try { proc.kill("SIGKILL"); } catch {} console.error("[yt-dlp] timeout de 120s para", videoId); resolve(""); }, 120000);
-    proc.on("close", async (code: number) => {
-      clearTimeout(timer);
-      if (code === 0 && fs.existsSync(absPath) && fs.statSync(absPath).size > 0) {
-        console.log(`[yt-dlp] baixado ${filename} (${fs.statSync(absPath).size} bytes)`);
-        try {
-          const buf = fs.readFileSync(absPath);
-          await gcsUploadWithRetry(buf, `uploads/${filename}`, "audio/mpeg", 5, absPath);
-        } catch (e: any) { console.error("[yt-dlp] durabilidade falhou:", e?.message || e); }
-        resolve(urlPath);
-      } else {
-        console.error(`[yt-dlp] falhou para ${videoId} (code=${code}):`, errOut.slice(-500));
-        try { fs.unlinkSync(absPath); } catch {}
-        resolve("");
-      }
-    });
-    proc.on("error", (e: any) => { clearTimeout(timer); console.error("[yt-dlp] spawn error:", e.message); resolve(""); });
-  });
-}
-
-// ── Download de áudio do YouTube com @distube/ytdl-core ──────────────────
-// Baixa o áudio (audioonly, melhor qualidade), salva em uploads/, converte
-// para mp3 com ffmpeg e garante durabilidade (GCS/outbox). Devolve o caminho
-// /uploads/...mp3 (ou o original, se a conversão não acontecer) — ou "" em
-// caso de falha (o chamador cai para o serviço externo como fallback).
-async function _downloadYoutubeAudioToMp3(videoId: string): Promise<string> {
-  const url = `https://www.youtube.com/watch?v=${videoId}`;
-  const uniqueId = Math.random().toString(36).substring(2, 15);
-  const baseName = `music_kuromi_${Date.now()}_${uniqueId}`;
-  // yt-dlp primeiro: resolve vídeos (clipes oficiais/VEVO) que o ytdl-core não consegue.
-  const viaYtDlp = await _downloadWithYtDlp(videoId, baseName);
-  if (viaYtDlp) return viaYtDlp;
-  try {
-    const yt = new Ytdl();
-    const info = await yt.getInfo(url);
-    const fmt = chooseFormat(info.formats, { quality: Quality.HighestAudio, filter: { hasAudio: true, hasVideo: false } });
-    if (!fmt?.url) { console.error("[ytdl] nenhum formato de áudio para", videoId); return ""; }
-    const container = (fmt.container || "webm").replace(/[^a-z0-9]/gi, "") || "webm";
-    const filename = `${baseName}.${container === "mp4" ? "m4a" : container}`;
-    const absPath = path.join(UPLOADS_DIR, filename);
-    const urlPath = `/uploads/${filename}`;
-    if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-    const stream = yt.download(info, { quality: Quality.HighestAudio, filter: { hasAudio: true, hasVideo: false } });
-    const file = fs.createWriteStream(absPath);
-    const done = new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => {
-        try { stream.destroy(); } catch {}
-        try { file.destroy(); } catch {}
-        console.error("[ytdl] timeout de 90s para", videoId);
-        resolve(false);
-      }, 90000);
-      stream.on("error", (e: any) => { clearTimeout(timer); console.error("[ytdl] stream error:", e?.message || e); resolve(false); });
-      file.on("error", (e: any) => { clearTimeout(timer); console.error("[ytdl] file error:", e?.message || e); resolve(false); });
-      file.on("finish", () => { clearTimeout(timer); resolve(true); });
-      stream.pipe(file);
-    });
-    if (!(await done)) { try { fs.unlinkSync(absPath); } catch {} return ""; }
-    if (!fs.existsSync(absPath) || fs.statSync(absPath).size === 0) { try { fs.unlinkSync(absPath); } catch {} return ""; }
-    // Converte para mp3 (o convert já sobe o mp3 ao GCS/outbox de forma durável)
-    const finalPath = await convertAudioToMp3(urlPath);
-    if (finalPath !== urlPath) return finalPath;
-    // Conversão não aconteceu — garante a durabilidade do arquivo original
-    // antes de devolver o caminho (não trava o comando se falhar: o arquivo
-    // continua no disco local e o sweeper/outbox o recupera depois).
-    try {
-      const buf = fs.readFileSync(absPath);
-      const mime = container === "mp4" ? "audio/mp4" : container === "webm" ? "audio/webm" : "audio/mpeg";
-      await gcsUploadWithRetry(buf, `uploads/${filename}`, mime, 5, absPath);
-    } catch (e: any) { console.error("[ytdl] durabilidade falhou:", e?.message || e); }
-    return urlPath;
-  } catch (e: any) {
-    console.error("[ytdl] download falhou para", videoId, ":", e?.message || e);
-    return "";
-  }
-}
-
 // ── Get video duration using ffprobe ─────────────────────────────────────
 async function getVideoDurationFromFile(filePath: string): Promise<number> {
   return new Promise((resolve) => {
@@ -2012,6 +1815,10 @@ async function processKuromiGroupCommand(
     } else if (cmd === "/play") {
       const query = parts.slice(1).join(" ").trim();
       if (!query) { kuroSend("❌ Uso: /play [nome da música]\nExemplo: /play Bohemian Rhapsody"); return; }
+      // /play é só para VIPs (is_vip=1 e vip_expires_at não expirado).
+      const vipUser = await _getUserByUsername(commanderUsername);
+      const vipOk = !!vipUser?.is_vip && (!vipUser.vip_expires_at || new Date(vipUser.vip_expires_at).getTime() > Date.now());
+      if (!vipOk) { kuroSend("💎 O /play é exclusivo para VIPs! 🎵\nSó quem é VIP pode pedir música na call. Fale com um admin para virar VIP."); return; }
       kuroSend(`🔍 Buscando "${query}"...`);
       try {
         // ── 1) Busca local com yt-search ──
@@ -2068,31 +1875,42 @@ async function processKuromiGroupCommand(
         } else {
           kuroSend(infoCaption);
         }
-        kuroSend("🎧 Baixando áudio...");
-        // ── 3) Download: API Bronxys primeiro, yt-dlp/ytdl depois, serviço externo por último ──
-        let savedPath = "";
-        const bronxysBase = `music_kuromi_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`;
-        // Bronxys: prefere a URL do YouTube; se falhar, tenta com o nome da música.
-        if (video.videoId) savedPath = await _downloadWithBronxys(`https://www.youtube.com/watch?v=${video.videoId}`, bronxysBase);
-        if (!savedPath) savedPath = await _downloadWithBronxys(query, bronxysBase);
-        if (!savedPath && video.videoId) savedPath = await _downloadYoutubeAudioToMp3(video.videoId);
-        if (!savedPath) {
-          try {
-            const audioRes = await fetch(`https://kuromi-system-tech.onrender.com/api/play-audio?name=${encodeURIComponent(video.title)}`, { signal: AbortSignal.timeout(60000) });
-            if (audioRes.ok) {
-              const contentType = audioRes.headers.get("content-type") || "audio/mpeg";
-              const buffer = Buffer.from(await audioRes.arrayBuffer());
-              savedPath = await saveBase64File(`data:${contentType};base64,${buffer.toString("base64")}`, "uploads", "music_kuromi");
-            }
-          } catch (e: any) { console.error("[Kuromi /play fallback audio]", e?.message || e); }
+        // ── 3) Sem download: a Kuromi entra na call do grupo e toca pelo
+        // player do YouTube (stream, como o Cinema) ──
+        if (!video.videoId) { kuroSend("❌ Não consegui abrir o vídeo dessa música para tocar na call. Tente outra busca."); return; }
+        // Acha a call ativa deste grupo.
+        let activeCall: { callId: string; call: any } | null = null;
+        for (const [callId, call] of _activeGroupCalls) {
+          if (call.groupId === groupId) { activeCall = { callId, call }; break; }
         }
-        if (savedPath) {
-          setTimeout(() => {
-            insertGroupMsg({ group_id: groupId, sender: "kuromi", content: savedPath, type: "audio", caption: video.title });
-          }, 600);
-        } else {
-          kuroSend("❌ Erro ao processar o arquivo de áudio.");
+        if (!activeCall) {
+          kuroSend("📞 Para ouvir música com a Kuromi, entre primeiro em uma chamada de voz ou vídeo do grupo. Depois é só usar /play de novo que ela entra na call e toca a música! 🎵");
+          return;
         }
+        if (!activeCall.call.participants.has(commanderUsername.toLowerCase().trim())) {
+          kuroSend("📞 Você precisa estar na chamada do grupo para usar o /play. Entre na chamada e tente de novo!");
+          return;
+        }
+        const musicSession = {
+          videoId: video.videoId,
+          title: video.title,
+          channel: video.channel || "Desconhecido",
+          duration: video.duration || "--:--",
+          thumbnail: video.thumbnail || "",
+          by: commanderUsername,
+          started_at: Date.now(),
+        };
+        activeCall.call.music = musicSession;
+        const musicPayload = {
+          group_id: groupId,
+          call_id: activeCall.callId,
+          type: activeCall.call.type,
+          ...musicSession,
+        };
+        activeCall.call.participants.forEach((u: string) => {
+          if (onlineUsers.has(u)) onlineUsers.get(u)!.forEach((sid) => io.to(sid).emit("kuromi_music_start", musicPayload));
+        });
+        kuroSend(`🎵 Tocando na call: ${video.title} 💎`);
       } catch (playErr: any) {
         console.error("[Kuromi /play]", playErr?.message || playErr);
         kuroSend("❌ Erro ao buscar música. O serviço pode estar indisponível agora. Tente novamente.");
@@ -2166,7 +1984,7 @@ Você tem visão e consegue analisar imagens. Quando o usuário te enviar uma fo
 IMPORTANTE: Nunca use formatação markdown nas respostas. Nada de asteriscos (**negrito**), cerquilhas (### título), underlines, backticks ou qualquer símbolo de formatação. Escreva apenas texto simples, como numa conversa de WhatsApp.
 
 Em grupos da REDSPACE você pode executar comandos:
-• /play [música] — toca música
+• /play [música] — toca música na call (só VIP 💎)
 • /instagram [link do Reel] — baixa um Reel público do Instagram
 • /ban — bane o autor da msg respondida
 • /promover — promove a admin
@@ -2999,6 +2817,13 @@ io.on("connection", (socket: any) => {
       relayGroupCall("group_call_peer_roster", {
         group_id: groupId, call_id: data.call_id, type: call.type, peers: existingPeers,
       }, [from]);
+      // Quem entra na call com música tocando entra no meio da música
+      // (o cliente busca a posição pelo started_at).
+      if (call.music) {
+        relayGroupCall("kuromi_music_start", {
+          group_id: groupId, call_id: data.call_id, type: call.type, ...call.music,
+        }, [from]);
+      }
     });
   });
   socket.on("group_call_offer", (data: any) => {
@@ -3042,6 +2867,16 @@ io.on("connection", (socket: any) => {
     if (!call || from !== call.caller) return;
     relayGroupCall("group_call_ended", { group_id: call.groupId, call_id: callId }, call.participants);
     _activeGroupCalls.delete(callId);
+  });
+  // ── Kuromi music session na call (stream do YouTube, sem download) ─────
+  // Qualquer participante pode parar a música; o servidor limpa a sessão e
+  // avisa todos os participantes da call.
+  socket.on("kuromi_music_stop", (data: any) => {
+    const callId = String(data.call_id || ""), call = _activeGroupCalls.get(callId);
+    const from = String(data.from || "").toLowerCase().trim();
+    if (!call || call.groupId !== String(data.group_id || "") || !call.participants.has(from)) return;
+    call.music = null;
+    relayGroupCall("kuromi_music_stop", { group_id: call.groupId, call_id: callId, by: from }, call.participants);
   });
   socket.on("call_request", (data: any) => {
     const to = (data.to || "").toLowerCase(), from = (data.from || "").toLowerCase();
@@ -4936,7 +4771,7 @@ app.post("/groups/create", async (req, res) => {
       setTimeout(() => {
         insertGroupMsg({
           group_id: groupId, sender: "kuromi",
-          content: `Oi, pessoal! Sou a Kuromi IA e estou aqui pra ajudar 😊\n\nComandos que você pode usar:\n/play [música] — toca uma música\n/instagram [link do Reel] — baixa um Reel público do Instagram\n/ban — bane o autor da mensagem (responda ela)\n/promover — promove alguém a admin (responda a mensagem)\n/rebaixar — rebaixa um admin (responda a mensagem)\n/fechargp — fecha o grupo pra só admins enviarem\n/abrirgp — abre o grupo de volta pra todos\n/fotogp — define a foto do grupo (responda uma imagem)\n\nPara ações de moderação, sempre responda a mensagem da pessoa e use o comando. Qualquer dúvida é só me chamar!`,
+          content: `Oi, pessoal! Sou a Kuromi IA e estou aqui pra ajudar 😊\n\nComandos que você pode usar:\n/play [música] — toca uma música na call (só VIP 💎)\n/instagram [link do Reel] — baixa um Reel público do Instagram\n/ban — bane o autor da mensagem (responda ela)\n/promover — promove alguém a admin (responda a mensagem)\n/rebaixar — rebaixa um admin (responda a mensagem)\n/fechargp — fecha o grupo pra só admins enviarem\n/abrirgp — abre o grupo de volta pra todos\n/fotogp — define a foto do grupo (responda uma imagem)\n\nPara ações de moderação, sempre responda a mensagem da pessoa e use o comando. Qualquer dúvida é só me chamar!`,
           type: "text",
         });
       }, 1200);

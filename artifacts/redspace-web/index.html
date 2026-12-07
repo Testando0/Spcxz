@@ -98,6 +98,14 @@ img,video{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 .call-video-tile audio{width:0;height:0;position:absolute;}
 .call-video-tile .call-tile-name{position:absolute;z-index:2;bottom:12px;left:12px;right:12px;padding:7px 10px;border-radius:10px;background:rgba(0,0,0,.34);font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);}
 .call-avatar-tile{width:58px;height:58px;border-radius:50%;background:#303030;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.55);}
+/* ── Kuromi music session na call (/play, só VIP) ── */
+#kuromi-music-yt{position:absolute;inset:0;z-index:0;}
+#kuromi-music-yt iframe{width:100%!important;height:100%!important;display:block;}
+.kuromi-music-stop{position:absolute;z-index:3;top:10px;right:10px;padding:7px 11px;border-radius:20px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.55);color:#fff;font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);}
+.kuromi-music-stop:active{transform:scale(.94);}
+#kuromi-music-bar{display:none;align-items:center;gap:10px;margin:0 16px 12px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);flex-shrink:0;}
+#kuromi-music-bar.visible{display:flex;}
+#kuromi-music-hidden-player{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none;}
 .call-info-shell{position:relative!important;z-index:1;gap:12px!important;width:min(100%,620px);min-height:0;flex:1;justify-content:center!important;padding:20px 26px 140px;border:0;border-radius:0;background:transparent;box-shadow:none;}
 .call-avatar-wrap{width:132px!important;height:132px!important;}
 .call-avatar-wrap .pulse-ring{border-color:rgba(var(--red-rgb),.5);}
@@ -1579,6 +1587,17 @@ img[src=""]{display:none;}
     </div>
   </div>
 
+  <!-- Kuromi music session (/play) — chamada de voz: só a foto dela + título -->
+  <div id="kuromi-music-bar">
+    <img id="kuromi-music-bar-avatar" style="width:42px;height:42px;border-radius:50%;object-fit:cover;background:#222;flex-shrink:0;" src="" alt="" draggable="false" onerror="this.style.display='none'">
+    <span id="kuromi-music-bar-fallback" style="width:42px;height:42px;border-radius:50%;background:#222;display:none;align-items:center;justify-content:center;font-size:20px;flex-shrink:0;">🎵</span>
+    <div style="flex:1;min-width:0;">
+      <div style="font-size:10px;font-weight:800;color:var(--red);letter-spacing:.5px;">🎵 KUROMI IA TOCANDO</div>
+      <div id="kuromi-music-bar-title" style="font-size:13px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+    </div>
+    <button onclick="_kuromiMusicStop()" title="Parar música" style="flex-shrink:0;padding:8px 12px;border-radius:20px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.4);color:#fff;font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation;">⏹ Parar</button>
+  </div>
+
   <!-- INCOMING: Rejeitar + Atender -->
   <div id="call-incoming-controls" class="call-controls" style="display:none;width:100%;justify-content:center;align-items:center;gap:64px;padding-bottom:8px;">
     <div class="call-action-stack" style="display:flex;flex-direction:column;align-items:center;gap:10px;">
@@ -1679,6 +1698,9 @@ let storyProgressDuration=0,storyProgressRemaining=0,storyProgressStartedAt=0;
 let storyProgressPaused=false,storyProgressReady=false,storyReplyEditing=false;
 let incomingCallData=null,currentStream=null,screenStream=null,screenShareWithCamera=false,screenShareBusy=false,callDurationTimer=null,callStartTime=null,isMuted=false,isSpeaker=false;
 let currentCallType='voice',activeCallId=null,activeCallGroupId=null,activeCallIsCaller=false,activeCallPeers=new Map(),_groupIceQueues=new Map(),remoteCallStreams=new Map(),remoteCallMediaModes=new Map();
+// Kuromi music session na call (/play, só VIP): a Kuromi "entra" na call
+// como um tile — clipe na chamada de vídeo, só a foto dela na de voz.
+let _kuromiMusic=null,_kuromiMusicPlayer=null;
 let mediaRecorder=null,audioChunks=[],recordingState=null,recTimerInterval=null;
 let _iceQueue=[];
 const ICE_SERVERS=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun2.l.google.com:19302'},{urls:'stun:stun.services.mozilla.com'},{urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},{urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},{urls:'turns:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'}];
@@ -2069,6 +2091,100 @@ function _applyRemoteCallMediaMode(username,mode,withCamera){
   const stream=remoteCallStreams.get(username);
   if(stream)_showRemoteCallStream(username,stream);
 }
+// ── Kuromi music session na call (/play, só VIP) ─────────────────────────
+// O áudio é o stream do YouTube em cada aparelho (como o Cinema) — nada é
+// baixado. Todos começam juntos (started_at) e cada aparelho busca a posição
+// ao abrir o player, então quem entra no meio da música entra no meio dela.
+function _kuromiMusicStart(data){
+  if(!data||!data.videoId||!data.call_id)return;
+  // Só vale se eu estiver nessa call.
+  if(data.call_id!==activeCallId||data.group_id!==activeCallGroupId)return;
+  // Já tocando essa música nessa call: ignora duplicata.
+  if(_kuromiMusic&&_kuromiMusic.call_id===data.call_id&&_kuromiMusic.videoId===data.videoId)return;
+  _kuromiMusicTeardown();
+  _kuromiMusic={videoId:data.videoId,title:data.title||'Música',channel:data.channel||'',duration:data.duration||'',thumbnail:data.thumbnail||'',by:data.by||'kuromi',call_id:data.call_id,group_id:data.group_id,type:data.type||currentCallType,started_at:data.started_at||Date.now()};
+  if(window.YT&&window.YT.Player){_kuromiMusicBuildPlayer();}
+  else{
+    _cinemaLoadYTApi();
+    const check=setInterval(()=>{
+      if(window.YT&&window.YT.Player){clearInterval(check);if(_kuromiMusic)_kuromiMusicBuildPlayer();}
+    },300);
+    setTimeout(()=>clearInterval(check),15000);
+  }
+}
+function _kuromiMusicBuildPlayer(){
+  const m=_kuromiMusic;if(!m||!window.YT||!window.YT.Player)return;
+  const playerEvents={
+    onReady(e){_kuromiMusicSeekToLive();try{e.target.setVolume(100);}catch(_){}e.target.playVideo();},
+    onStateChange(e){
+      if(e.data===window.YT.PlayerState.ENDED){_kuromiMusicStop();}
+    },
+    onError(){_kuromiMusicTeardown();showToast('Não foi possível tocar essa música aqui','error');}
+  };
+  const playerVars={autoplay:1,controls:0,playsinline:1,modestbranding:1,rel:0,iv_load_policy:3,disablekb:1};
+  if(currentCallType==='video'){
+    // Vídeo: tile da Kuromi no palco com o clipe tocando.
+    const stage=document.getElementById('call-video-stage');
+    if(!stage)return;
+    let tile=document.getElementById('call-tile-kuromi-music');
+    if(!tile){
+      tile=document.createElement('div');tile.id='call-tile-kuromi-music';tile.className='call-video-tile';
+      const holder=document.createElement('div');holder.id='kuromi-music-yt';tile.appendChild(holder);
+      const name=document.createElement('span');name.className='call-tile-name';name.id='kuromi-music-tile-name';tile.appendChild(name);
+      const stop=document.createElement('button');stop.className='kuromi-music-stop';stop.textContent='⏹ Parar';stop.title='Parar música';stop.onclick=()=>_kuromiMusicStop();tile.appendChild(stop);
+      stage.appendChild(tile);
+    }
+    const nameEl=document.getElementById('kuromi-music-tile-name');
+    if(nameEl)nameEl.textContent='🎵 Kuromi IA — '+(m.title||'Música');
+    stage.classList.add('visible');
+    _kuromiMusicPlayer=new window.YT.Player('kuromi-music-yt',{width:'100%',height:'100%',videoId:m.videoId,playerVars,events:playerEvents});
+  }else{
+    // Voz: só a foto dela + título; o áudio sai de um player escondido.
+    const bar=document.getElementById('kuromi-music-bar');
+    if(bar){
+      bar.classList.add('visible');
+      const t=document.getElementById('kuromi-music-bar-title');if(t)t.textContent=m.title||'Música';
+      const img=document.getElementById('kuromi-music-bar-avatar');
+      const fb=document.getElementById('kuromi-music-bar-fallback');
+      fetchMemberAvatar('kuromi').then(info=>{
+        const url=info?.avatar?mediaUrl(info.avatar):'';
+        if(url&&img){img.src=url;img.style.display='';if(fb)fb.style.display='none';}
+        else{if(img)img.style.display='none';if(fb)fb.style.display='flex';}
+      }).catch(()=>{if(img)img.style.display='none';if(fb)fb.style.display='flex';});
+    }
+    let holder=document.getElementById('kuromi-music-hidden-player');
+    if(!holder){
+      holder=document.createElement('div');holder.id='kuromi-music-hidden-player';
+      document.getElementById('call-overlay')?.appendChild(holder);
+    }
+    holder.innerHTML='<div id="kuromi-music-yt"></div>';
+    _kuromiMusicPlayer=new window.YT.Player('kuromi-music-yt',{width:'1',height:'1',videoId:m.videoId,playerVars,events:playerEvents});
+  }
+}
+function _kuromiMusicSeekToLive(){
+  if(!_kuromiMusic||!_kuromiMusicPlayer||!_kuromiMusicPlayer.getDuration)return;
+  try{
+    const elapsed=Math.max(0,(Date.now()-(_kuromiMusic.started_at||Date.now()))/1000);
+    const dur=_kuromiMusicPlayer.getDuration()||0;
+    if(elapsed>1&&(!dur||elapsed<dur-2))_kuromiMusicPlayer.seekTo(elapsed,true);
+  }catch(e){}
+}
+function _kuromiMusicStop(){
+  // Para para todo mundo na call (o servidor repassa).
+  if(_kuromiMusic&&socket&&activeCallId&&activeCallGroupId){
+    socket.emit('kuromi_music_stop',{group_id:activeCallGroupId,call_id:activeCallId,from:me});
+  }
+  _kuromiMusicTeardown();
+}
+function _kuromiMusicTeardown(){
+  if(_kuromiMusicPlayer&&_kuromiMusicPlayer.destroy){try{_kuromiMusicPlayer.destroy();}catch(e){}}
+  _kuromiMusicPlayer=null;_kuromiMusic=null;
+  document.getElementById('call-tile-kuromi-music')?.remove();
+  const bar=document.getElementById('kuromi-music-bar');if(bar)bar.classList.remove('visible');
+  document.getElementById('kuromi-music-hidden-player')?.remove();
+  const stage=document.getElementById('call-video-stage');
+  if(stage&&stage.children.length===0)stage.classList.remove('visible');
+}
 async function _getDisplayMedia(){
   const modern=navigator.mediaDevices?.getDisplayMedia;
   const legacy=navigator.getDisplayMedia;
@@ -2287,6 +2403,7 @@ function endCall(){
   endCallCleanup();
 }
 function endCallCleanup(){
+  _kuromiMusicTeardown();
   _dismissNativeCall();
   _stopNativeCallService();
   if(nativeScreenSharing)_stopNativeScreenShare();
@@ -2633,6 +2750,12 @@ function initSocket(){
   });
   socket.on('group_call_ended',data=>{
     if(data?.call_id===activeCallId){showToast('A chamada de grupo terminou','info');endCallCleanup();}
+  });
+
+  // Kuromi music session na call (/play, só VIP)
+  socket.on('kuromi_music_start',data=>_kuromiMusicStart(data));
+  socket.on('kuromi_music_stop',data=>{
+    if(data?.call_id===activeCallId)_kuromiMusicTeardown();
   });
 
   socket.on('friend_request',({from,id})=>{
