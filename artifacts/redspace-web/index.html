@@ -3136,6 +3136,8 @@ function _navCloseAllScreens(){
   try{ leaveCinemaRoom(); }catch(e){}
   try{ closeCinema(); }catch(e){}
   try{ hideArchivedChats(); }catch(e){}
+  try{ closeGames(); }catch(e){}
+  try{ closeAdminPanel(); }catch(e){}
   try{ const gm=document.getElementById('group-info-modal'); if(gm) gm.style.display='none'; }catch(e){}
   try{ const pm=document.getElementById('profile-modal'); if(pm) pm.style.display='none'; }catch(e){}
 }
@@ -3153,6 +3155,10 @@ function _navShowState(st){
       openCinema();
     }else if(st.s==='tab' && st.tab){
       switchTab(st.tab);
+    }else if(st.s==='games'){
+      openGames();
+    }else if(st.s==='admin'){
+      openAdminPanel();
     }else if(st.s==='archived'){
       showArchivedChats();
     }else{
@@ -3203,6 +3209,10 @@ function _navIsOnHomeScreen(){
     if(_navCurrent && _navCurrent.s!=='home') return false;
     var cr=document.getElementById('chat-room');
     if(cr && cr.classList.contains('chat-open')) return false;
+    var gs=document.getElementById('games-screen');
+    if(gs && gs.classList.contains('open')) return false;
+    var ap=document.getElementById('admin-panel');
+    if(ap && ap.classList.contains('open')) return false;
     var cs=document.getElementById('cinema-screen');
     if(cs && cs.style.display && cs.style.display!=='none') return false;
     var crs=document.getElementById('cinema-room-screen');
@@ -7865,9 +7875,14 @@ function openAdminPanel(){
   if(!window._myIsVerified){showToast('Acesso restrito a verificados','error');return;}
   document.getElementById('admin-panel').classList.add('open');
   switchAdminTab('users');
+  if(!_navRestoring && !_navSameState(_navCurrent,{s:'admin'})) _navPush({s:'admin'});
 }
 function closeAdminPanel(){
+  const _wasOpen=document.getElementById('admin-panel').classList.contains('open');
   document.getElementById('admin-panel').classList.remove('open');
+  if(!_navRestoring && _wasOpen && _navCurrent && _navCurrent.s==='admin'){
+    try{ history.back(); }catch(e){}
+  }
 }
 function switchAdminTab(tab){
   _currentAdminTab=tab;
@@ -8077,8 +8092,15 @@ function openGames(){
   el.classList.add('open');
   renderGamesListUI();
   loadGameInvites();
+  if(!_navRestoring && !_navSameState(_navCurrent,{s:'games'})) _navPush({s:'games'});
 }
-function closeGames(){document.getElementById('games-screen').classList.remove('open');}
+function closeGames(){
+  const _wasOpen=document.getElementById('games-screen').classList.contains('open');
+  document.getElementById('games-screen').classList.remove('open');
+  if(!_navRestoring && _wasOpen && _navCurrent && _navCurrent.s==='games'){
+    try{ history.back(); }catch(e){}
+  }
+}
 
 function switchGameTab(tab){
   ['games','invites'].forEach(t=>{
