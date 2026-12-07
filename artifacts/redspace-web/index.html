@@ -3168,6 +3168,55 @@ window.addEventListener('popstate', (e)=>{
   _navShowState(e.state);
 });
 
+// Botão voltar do Android (plugin Capacitor App): o botão físico do
+// celular, sozinho, fecha o app mesmo com histórico no WebView — o
+// popstate não chega a disparar. Interceptando aqui, o voltar navega
+// dentro do app (chat → lista, sub-página → anterior, modal → fecha só
+// ele) e só fecha o app na tela principal. Sem o plugin (navegador), o
+// histórico do navegador continua valendo como antes.
+function _navHasOpenOverlay(){
+  try{
+    var am=document.getElementById('attachment-menu');
+    if(am && am.classList.contains('open')) return true;
+    var cm=document.getElementById('call-menu');
+    if(cm && cm.classList.contains('open')) return true;
+    var wm=document.getElementById('wallpaper-menu');
+    if(wm && wm.classList.contains('open')) return true;
+    var ep=document.getElementById('emoji-picker');
+    if(ep && (ep.classList.contains('visible') || (ep.style.display && ep.style.display!=='none'))) return true;
+    var co=document.getElementById('ctx-overlay');
+    if(co && co.style.display && co.style.display!=='none') return true;
+    var pm=document.getElementById('profile-modal');
+    if(pm && pm.style.display && pm.style.display!=='none') return true;
+    var gm=document.getElementById('group-info-modal');
+    if(gm && gm.style.display && gm.style.display!=='none') return true;
+  }catch(e){}
+  return false;
+}
+(function _setupAndroidBackButton(){
+  try{
+    if(!window.Capacitor || !window.Capacitor.registerPlugin) return;
+    var _AppPlugin=null;
+    try{ _AppPlugin=window.Capacitor.registerPlugin('App'); }catch(e){ return; }
+    if(!_AppPlugin || !_AppPlugin.addListener) return;
+    _AppPlugin.addListener('backButton', function(){
+      try{
+        // Durante uma call ativa, o voltar não faz nada.
+        if(_navIsCallActive()) return;
+        var _onHome = !_navCurrent || _navCurrent.s==='home';
+        // Na tela principal, sem nada aberto: fecha o app.
+        if(_onHome && !_navHasOpenOverlay()){
+          try{ _AppPlugin.exitApp(); }catch(e){}
+          return;
+        }
+        // Senão, volta um passo no histórico — o popstate faz a navegação
+        // (fecha o modal/menu ou volta para a tela anterior).
+        try{ history.back(); }catch(e){}
+      }catch(e){}
+    });
+  }catch(e){}
+})();
+
 // ====== OPEN CHAT ======
 function setChatAvatar(src){
   const img=document.getElementById('chat_avatar');
