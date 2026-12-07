@@ -3100,6 +3100,7 @@ function _navSameState(a,b){
   if(a.s!==b.s) return false;
   if(a.s==='chat') return a.id===b.id && !!a.isGroup===!!b.isGroup;
   if(a.s==='cinema-room') return a.code===b.code;
+  if(a.s==='game-room') return a.code===b.code;
   if(a.s==='tab') return a.tab===b.tab;
   return true;
 }
@@ -3127,6 +3128,16 @@ function _navCloseTopOverlay(){
     if(pm && pm.style.display && pm.style.display!=='none'){ pm.style.display='none'; return true; }
     const gm=document.getElementById('group-info-modal');
     if(gm && gm.style.display && gm.style.display!=='none'){ gm.style.display='none'; return true; }
+    const fm=document.getElementById('fr-modal');
+    if(fm && fm.style.display && fm.style.display!=='none'){ fm.style.display='none'; return true; }
+    const plm=document.getElementById('poll-modal');
+    if(plm && plm.style.display && plm.style.display!=='none'){ closePollComposer(); return true; }
+    const csm=document.getElementById('create-story-modal');
+    if(csm && csm.style.display && csm.style.display!=='none'){ closeCreateStory(); return true; }
+    const crm=document.getElementById('crop-modal');
+    if(crm && crm.style.display && crm.style.display!=='none'){ closeCropModal(); return true; }
+    const egm=document.getElementById('edit-group-modal');
+    if(egm && egm.style.display && egm.style.display!=='none'){ egm.style.display='none'; return true; }
   }catch(e){}
   return false;
 }
@@ -3136,8 +3147,11 @@ function _navCloseAllScreens(){
   try{ leaveCinemaRoom(); }catch(e){}
   try{ closeCinema(); }catch(e){}
   try{ hideArchivedChats(); }catch(e){}
+  try{ const gr=document.getElementById('game-room-screen'); if(gr && gr.classList.contains('open')) leaveGameRoom(); }catch(e){}
   try{ closeGames(); }catch(e){}
   try{ closeAdminPanel(); }catch(e){}
+  try{ const lb=document.getElementById('lightbox'); if(lb && lb.style.display && lb.style.display!=='none') closeLightbox(); }catch(e){}
+  try{ const sv=document.getElementById('story-viewer'); if(sv && sv.style.display && sv.style.display!=='none') closeStory(); }catch(e){}
   try{ const gm=document.getElementById('group-info-modal'); if(gm) gm.style.display='none'; }catch(e){}
   try{ const pm=document.getElementById('profile-modal'); if(pm) pm.style.display='none'; }catch(e){}
 }
@@ -3147,6 +3161,12 @@ function _navShowState(st){
   _navCurrent = st;
   _navRestoring = true;
   try{
+    // Telas cheias com estado próprio: ao restaurar outro estado, fecha a
+    // tela que não é o destino — o voltar fecha a tela, não o app. Durante
+    // a restauração não há history.back() nem reabertura de lista.
+    try{ if(st.s!=='lightbox'){ const lb=document.getElementById('lightbox'); if(lb && lb.style.display && lb.style.display!=='none') closeLightbox(); } }catch(e){}
+    try{ if(st.s!=='story'){ const sv=document.getElementById('story-viewer'); if(sv && sv.style.display && sv.style.display!=='none') closeStory(); } }catch(e){}
+    try{ if(st.s!=='game-room'){ const gr=document.getElementById('game-room-screen'); if(gr && gr.classList.contains('open')) leaveGameRoom(); } }catch(e){}
     if(st.s==='chat' && st.id){
       if(st.isGroup) openGroupChat(st.id); else openChat(st.id);
     }else if(st.s==='cinema-room' && st.room){
@@ -3157,8 +3177,18 @@ function _navShowState(st){
       switchTab(st.tab);
     }else if(st.s==='games'){
       openGames();
+    }else if(st.s==='game-room'){
+      if(st.data) openGameRoom(st.data);
+      else if(st.code && _gameCurrentCode===st.code && _gameCurrentState) openGameRoom({code:st.code,state:_gameCurrentState,playerIndex:_gameMyIndex,roomName:_gameRoomName});
+      else { _navCloseAllScreens(); switchTab('chats'); }
     }else if(st.s==='admin'){
       openAdminPanel();
+    }else if(st.s==='lightbox'){
+      if(st.src) openLightbox(st.src,st.type);
+      // Sem a origem, o lightbox não reabre sozinho; fica como está.
+    }else if(st.s==='story'){
+      if(activeStories && activeStories.length) viewUserStories(activeStories, st.groupIdx||0);
+      else { _navCloseAllScreens(); switchTab('chats'); }
     }else if(st.s==='archived'){
       showArchivedChats();
     }else{
@@ -3199,6 +3229,16 @@ function _navHasOpenOverlay(){
     if(pm && pm.style.display && pm.style.display!=='none') return true;
     var gm=document.getElementById('group-info-modal');
     if(gm && gm.style.display && gm.style.display!=='none') return true;
+    var fm=document.getElementById('fr-modal');
+    if(fm && fm.style.display && fm.style.display!=='none') return true;
+    var plm=document.getElementById('poll-modal');
+    if(plm && plm.style.display && plm.style.display!=='none') return true;
+    var csm=document.getElementById('create-story-modal');
+    if(csm && csm.style.display && csm.style.display!=='none') return true;
+    var crm=document.getElementById('crop-modal');
+    if(crm && crm.style.display && crm.style.display!=='none') return true;
+    var egm=document.getElementById('edit-group-modal');
+    if(egm && egm.style.display && egm.style.display!=='none') return true;
   }catch(e){}
   return false;
 }
@@ -3213,6 +3253,12 @@ function _navIsOnHomeScreen(){
     if(gs && gs.classList.contains('open')) return false;
     var ap=document.getElementById('admin-panel');
     if(ap && ap.classList.contains('open')) return false;
+    var lb=document.getElementById('lightbox');
+    if(lb && lb.style.display && lb.style.display!=='none') return false;
+    var sv=document.getElementById('story-viewer');
+    if(sv && sv.style.display && sv.style.display!=='none') return false;
+    var gr=document.getElementById('game-room-screen');
+    if(gr && gr.classList.contains('open')) return false;
     var cs=document.getElementById('cinema-screen');
     if(cs && cs.style.display && cs.style.display!=='none') return false;
     var crs=document.getElementById('cinema-room-screen');
@@ -4757,12 +4803,17 @@ function openLightbox(src,type){
     img.src=mediaUrl(src);img.style.display='block';
   }
   document.getElementById('lightbox').style.display='flex';
+  if(!_navRestoring && !_navSameState(_navCurrent,{s:'lightbox'})) _navPush({s:'lightbox',src:src,type:type});
 }
 function closeLightbox(){
+  const _wasOpen=document.getElementById('lightbox').style.display!=='none';
   document.getElementById('lightbox').style.display='none';
   document.getElementById('lightbox-img').src='';
   const vid=document.getElementById('lightbox-vid');
   vid.pause();vid.src='';vid.style.display='none';
+  if(!_navRestoring && _wasOpen && _navCurrent && _navCurrent.s==='lightbox'){
+    try{ history.back(); }catch(e){}
+  }
 }
 
 // ====== TAB SWITCH ======
@@ -5581,6 +5632,7 @@ function viewUserStories(groups,groupIdx){
   activeStories=groups;storyGroupIndex=groupIdx;storyIndex=0;
   document.getElementById('story-viewer').style.display='flex';
   showCurrentStory();
+  if(!_navRestoring && !_navSameState(_navCurrent,{s:'story'})) _navPush({s:'story',groupIdx:groupIdx});
 }
 function showCurrentStory(){
   if(storyGroupIndex>=activeStories.length){closeStory();return;}
@@ -5728,6 +5780,7 @@ function previousStory(){
   showCurrentStory();
 }
 function closeStory(){
+  const _wasOpen=document.getElementById('story-viewer').style.display!=='none';
   clearTimeout(storyTimer);storyTimer=null;
   storyProgressReady=false;
   storyProgressPaused=false;
@@ -5735,6 +5788,9 @@ function closeStory(){
   document.getElementById('story-viewer').style.display='none';
   const vid=document.getElementById('story-vid');vid.pause();vid.src='';
   loadStories();
+  if(!_navRestoring && _wasOpen && _navCurrent && _navCurrent.s==='story'){
+    try{ history.back(); }catch(e){}
+  }
 }
 async function likeStory(){
   const group=activeStories[storyGroupIndex];
@@ -8188,14 +8244,23 @@ function openGameRoom(data){
   // Also close games screen
   document.getElementById('games-screen').classList.remove('open');
   renderGameRoom(state,playerIndex);
+  if(!_navRestoring && !_navSameState(_navCurrent,{s:'game-room',code:code})) _navPush({s:'game-room',code:code,data:data});
 }
 
 function leaveGameRoom(){
   if(_gameCurrentCode)socket.emit('game_leave',{roomCode:_gameCurrentCode});
   if(_gameQuizTimer){clearInterval(_gameQuizTimer);_gameQuizTimer=null;}
+  const _wasOpen=document.getElementById('game-room-screen').classList.contains('open');
   _gameCurrentCode=null;_gameCurrentState=null;_gameMyIndex=-1;
   document.getElementById('game-room-screen').classList.remove('open');
-  openGames();
+  if(_wasOpen){
+    document.getElementById('games-screen').classList.add('open');
+    renderGamesListUI();
+    loadGameInvites();
+  }
+  if(!_navRestoring && _wasOpen && _navCurrent && _navCurrent.s==='game-room'){
+    try{ history.back(); }catch(e){}
+  }
 }
 
 function renderGameRoom(state,pi){
