@@ -1701,6 +1701,10 @@ let currentCallType='voice',activeCallId=null,activeCallGroupId=null,activeCallI
 // Kuromi music session na call (/play, só VIP): a Kuromi "entra" na call
 // como um tile — clipe na chamada de vídeo, só a foto dela na de voz.
 let _kuromiMusic=null,_kuromiMusicPlayer=null;
+// Call simulada da Kuromi (do /play sem call): sem WebRTC. _kuromiCall é
+// {callId,groupId,video} enquanto a call com ela está ativa; _pendingKuromiCall
+// guarda a oferta enquanto o telefone toca.
+let _kuromiCall=null,_pendingKuromiCall=null;
 let mediaRecorder=null,audioChunks=[],recordingState=null,recTimerInterval=null;
 let _iceQueue=[];
 const ICE_SERVERS=[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'},{urls:'stun:stun2.l.google.com:19302'},{urls:'stun:stun.services.mozilla.com'},{urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},{urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},{urls:'turns:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'}];
@@ -2119,7 +2123,7 @@ function _kuromiMusicBuildPlayer(){
     onStateChange(e){
       if(e.data===window.YT.PlayerState.ENDED){_kuromiMusicStop();}
     },
-    onError(){_kuromiMusicTeardown();showToast('Não foi possível tocar essa música aqui','error');}
+    onError(){_kuromiMusicTeardown();showToast('Não foi possível tocar essa música aqui','error');if(_kuromiCall){_kuromiCall=null;_pendingKuromiCall=null;endCallCleanup();}}
   };
   const playerVars={autoplay:1,controls:0,playsinline:1,modestbranding:1,rel:0,iv_load_policy:3,disablekb:1};
   if(currentCallType==='video'){
@@ -2170,11 +2174,18 @@ function _kuromiMusicSeekToLive(){
   }catch(e){}
 }
 function _kuromiMusicStop(){
-  // Para para todo mundo na call (o servidor repassa).
-  if(_kuromiMusic&&socket&&activeCallId&&activeCallGroupId){
+  const wasKuromiCall=!!_kuromiCall;
+  // Para para todo mundo na call (o servidor repassa) — na call da Kuromi
+  // só tem você, então não há nada para repassar.
+  if(_kuromiMusic&&socket&&activeCallId&&activeCallGroupId&&!wasKuromiCall){
     socket.emit('kuromi_music_stop',{group_id:activeCallGroupId,call_id:activeCallId,from:me});
   }
   _kuromiMusicTeardown();
+  if(wasKuromiCall){
+    // A música acabou (ou Parar): a Kuromi desliga a call junto.
+    _kuromiCall=null;_pendingKuromiCall=null;
+    endCallCleanup();
+  }
 }
 function _kuromiMusicTeardown(){
   if(_kuromiMusicPlayer&&_kuromiMusicPlayer.destroy){try{_kuromiMusicPlayer.destroy();}catch(e){}}
@@ -2365,6 +2376,23 @@ async function acceptCall(){
   const act=document.getElementById('call-active-controls');
   if(inc)inc.style.display='none';
   if(act)act.style.display='flex';
+  if(callData.kuromi){
+    // Ligação da Kuromi: sem WebRTC e sem microfone — entra direto na call
+    // com ela e começa a música (a call é de voz: foto dela, sem clipe).
+    const pending=_pendingKuromiCall;_pendingKuromiCall=null;
+    activeCallId=callData.call_id||null;
+    activeCallGroupId=pending?.group_id||null;
+    currentCallType='voice';
+    _kuromiCall={callId:activeCallId,groupId:activeCallGroupId,video:pending?.video||null};
+    startCallDuration();
+    _startNativeCallService({name:'Kuromi IA',type:'voice'});
+    if(pending?.video?.videoId){
+      _kuromiMusicStart({call_id:activeCallId,group_id:activeCallGroupId,type:'voice',videoId:pending.video.videoId,title:pending.video.title,channel:pending.video.channel,duration:pending.video.duration,thumbnail:pending.video.thumbnail,by:pending.video.by||'kuromi',started_at:Date.now()});
+    }else{
+      endCallCleanup();
+    }
+    return;
+  }
   try{
     currentStream=await navigator.mediaDevices.getUserMedia(_callStreamConstraints(currentCallType));
     if(callData.group_id){
@@ -2393,8 +2421,17 @@ function endCall(){
   const pending=incomingCallData;
   const callTo=activeChat||(pending?pending.from:null);
   if(pending){
-    if(pending.group_id)socket?.emit('group_call_leave',{group_id:pending.group_id,call_id:pending.call_id,from:me});
+    if(pending.kuromi){
+      // Recusou a ligação da Kuromi: avisa o servidor para a Kuromi
+      // comentar no grupo. Sem WebRTC, sem call no servidor.
+      const pk=_pendingKuromiCall;_pendingKuromiCall=null;
+      socket?.emit('kuromi_call_reject',{group_id:pk?.group_id||null,call_id:pending.call_id||null,from:me,busy:false});
+    }else if(pending.group_id)socket?.emit('group_call_leave',{group_id:pending.group_id,call_id:pending.call_id,from:me});
     else socket?.emit('reject_call',{to:pending.from,from:me});
+  }else if(_kuromiCall){
+    // Desligando a call com a Kuromi no meio da música: não há call no
+    // servidor (sem WebRTC, sem grupo), só limpa o estado local.
+    _kuromiCall=null;_pendingKuromiCall=null;
   }else if(activeCallGroupId&&activeCallId&&socket){
     if(activeCallIsCaller)socket.emit('group_call_end',{group_id:activeCallGroupId,call_id:activeCallId,from:me});
     else socket.emit('group_call_leave',{group_id:activeCallGroupId,call_id:activeCallId,from:me});
@@ -2404,6 +2441,7 @@ function endCall(){
 }
 function endCallCleanup(){
   _kuromiMusicTeardown();
+  _kuromiCall=null;_pendingKuromiCall=null;
   _dismissNativeCall();
   _stopNativeCallService();
   if(nativeScreenSharing)_stopNativeScreenShare();
@@ -2753,6 +2791,19 @@ function initSocket(){
   });
 
   // Kuromi music session na call (/play, só VIP)
+  // Ligação da Kuromi (do /play sem call): chamada de voz simulada — sem
+  // WebRTC. Toca igual a uma chamada normal; ao atender, a música começa.
+  socket.on('kuromi_call_offer',data=>{
+    if(!data?.call_id||!data?.video?.videoId)return;
+    // Já estou em outra chamada (ou com uma chamada tocando): recusa e a
+    // Kuromi avisa no grupo.
+    if(activeCallId||incomingCallData){
+      socket.emit('kuromi_call_reject',{group_id:data.group_id||null,call_id:data.call_id,from:me,busy:true});
+      return;
+    }
+    _pendingKuromiCall=data;
+    showIncomingCall({from:'kuromi',callerName:data.callerName||'Kuromi IA',callerAvatar:data.callerAvatar||'',type:'voice',call_id:data.call_id,kuromi:true});
+  });
   socket.on('kuromi_music_start',data=>_kuromiMusicStart(data));
   socket.on('kuromi_music_stop',data=>{
     if(data?.call_id===activeCallId)_kuromiMusicTeardown();

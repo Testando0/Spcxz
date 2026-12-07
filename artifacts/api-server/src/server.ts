@@ -1884,7 +1884,34 @@ async function processKuromiGroupCommand(
           if (call.groupId === groupId) { activeCall = { callId, call }; break; }
         }
         if (!activeCall) {
-          kuroSend("📞 Para ouvir música com a Kuromi, entre primeiro em uma chamada de voz ou vídeo do grupo. Depois é só usar /play de novo que ela entra na call e toca a música! 🎵");
+          // Sem call ativa: a Kuromi LIGA para o usuário (chamada de voz
+          // simulada, sem WebRTC — não há SDP/offer real dela). Ao atender,
+          // a música começa; quando acaba, ela desliga a call.
+          const kuromiCallId = "kuromi_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+          const target = commanderUsername.toLowerCase().trim();
+          const kuromiUser = _usersCache.find((u: any) => u.username === "kuromi");
+          const offer = {
+            call_id: kuromiCallId,
+            group_id: groupId,
+            type: "voice",
+            from: "kuromi",
+            callerName: "Kuromi IA",
+            callerAvatar: kuromiUser?.avatar || "",
+            video: {
+              videoId: video.videoId,
+              title: video.title,
+              channel: video.channel || "Desconhecido",
+              duration: video.duration || "--:--",
+              thumbnail: video.thumbnail || "",
+              by: commanderUsername,
+            },
+          };
+          if (onlineUsers.has(target)) {
+            onlineUsers.get(target)!.forEach((sid) => io.to(sid).emit("kuromi_call_offer", offer));
+            kuroSend(`📞 A Kuromi está te ligando para tocar ${video.title}! Atende aí! 🎵`);
+          } else {
+            kuroSend("📞 Você precisa estar online para a Kuromi te ligar. Abra o app e use /play de novo!");
+          }
           return;
         }
         if (!activeCall.call.participants.has(commanderUsername.toLowerCase().trim())) {
@@ -2752,6 +2779,20 @@ io.on("connection", (socket: any) => {
     _clearPendingOffer((data.from || "").toLowerCase());
     if (data.to && onlineUsers.has(data.to.toLowerCase()))
       onlineUsers.get(data.to.toLowerCase())!.forEach((sid) => io.to(sid).emit("call_rejected"));
+  });
+  // Ligação da Kuromi (do /play sem call): sem WebRTC — só avisa no grupo
+  // quando o usuário recusa (ou está ocupado em outra chamada).
+  socket.on("kuromi_call_reject", (data: any) => {
+    const groupId = String(data.group_id || "");
+    const from = String(data.from || "").toLowerCase().trim();
+    if (!groupId || !from) return;
+    db.get(`SELECT 1 FROM group_members WHERE group_id = ? AND username = ?`, [groupId, from], (_err: any, row: any) => {
+      if (_err || !row) return;
+      const msg = data.busy
+        ? `📞 @${from} está em outra chamada agora. Use /play de novo quando estiver livre! 🎵`
+        : `📞 @${from} recusou a ligação. Quando quiser ouvir, é só usar /play de novo! 🎵`;
+      try { insertGroupMsg({ group_id: groupId, sender: "kuromi", content: msg, type: "text", caption: "" }); } catch (e: any) { console.error("[kuromi_call_reject]", e?.message || e); }
+    });
   });
   socket.on("end_call", (data: any) => {
     if (data.to && onlineUsers.has(data.to.toLowerCase()))
