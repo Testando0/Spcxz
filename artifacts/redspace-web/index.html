@@ -1781,6 +1781,8 @@ function enter(u){
   localStorage.setItem('me',me);localStorage.setItem('myAvatar',myAvatar);localStorage.setItem('myDN',myDN);
   document.getElementById('login-screen').style.display='none';
   document.getElementById('main-app').style.display='flex';
+  // Botão voltar: estado base (tela principal) para o histórico do WebView.
+  try{ history.replaceState({s:'home'}, ''); _navCurrent={s:'home'}; }catch(e){}
   // Show admin FAB if verified
   window._myIsVerified=!!u.is_verified;
   window._myIsVip=!!u.is_vip;
@@ -3008,11 +3010,13 @@ function showArchivedChats(){
       hdr.querySelector('div').prepend(backBtn);
     }
     backBtn.style.display='block';
+    if(!_navRestoring && !_navSameState(_navCurrent,{s:'archived'})) _navPush({s:'archived'});
   }else{
     hideArchivedChats();
   }
 }
 function hideArchivedChats(){
+  const _wasVisible=!!(document.getElementById('tab-archived') && !document.getElementById('tab-archived').classList.contains('hidden'));
   document.getElementById('tab-archived')?.classList.add('hidden');
   document.getElementById('tab-chats').style.display='';
   document.querySelector('#main-header h1').textContent='REDSPACE';
@@ -3020,6 +3024,9 @@ function hideArchivedChats(){
   if(backBtn)backBtn.style.display='none';
   const frBtn=document.getElementById('friend-req-btn');
   if(frBtn)frBtn.style.display='';
+  if(!_navRestoring && _wasVisible && _navCurrent && _navCurrent.s==='archived'){
+    try{ history.back(); }catch(e){}
+  }
 }
 
 function chatRow(c){
@@ -3075,6 +3082,92 @@ function showChatContextMenu(e,c){
   cont.style.top='50%';cont.style.left='50%';cont.style.transform='translate(-50%,-50%)';
 }
 
+// ====== Botão voltar do celular (Android) — como no WhatsApp ======
+// A tela atual é espelhada no histórico do WebView (history.pushState).
+// Voltar desempilha e mostra a tela anterior; na tela principal, sem nada
+// empilhado, o WebView fecha o app (comportamento padrão do Capacitor).
+// Telas que empilham: chat (DM/grupo), cinema, sala de cinema, arquivadas.
+// Modais/menus (perfil, info do grupo, menu de chamada, anexo, emoji,
+// contexto) NÃO empilham: o voltar fecha o modal primeiro e fica na tela.
+let _navRestoring = false; // true enquanto o popstate está restaurando a tela
+let _navCurrent = {s:'home'}; // tela atual (espelho do history.state)
+function _navPush(desc){
+  _navCurrent = desc;
+  try{ history.pushState(desc, ''); }catch(e){}
+}
+function _navSameState(a,b){
+  if(!a||!b) return false;
+  if(a.s!==b.s) return false;
+  if(a.s==='chat') return a.id===b.id && !!a.isGroup===!!b.isGroup;
+  if(a.s==='cinema-room') return a.code===b.code;
+  return true;
+}
+function _navIsCallActive(){
+  try{
+    if(activeCallId) return true;
+    const o=document.getElementById('call-overlay');
+    return !!(o && o.style.display && o.style.display!=='none');
+  }catch(e){ return false; }
+}
+function _navCloseTopOverlay(){
+  // Fecha o modal/menu mais acima, se houver algum aberto. Retorna true se fechou algo.
+  try{
+    const am=document.getElementById('attachment-menu');
+    if(am && am.classList.contains('open')){ am.classList.remove('open'); return true; }
+    const cm=document.getElementById('call-menu');
+    if(cm && cm.classList.contains('open')){ cm.classList.remove('open'); return true; }
+    const wm=document.getElementById('wallpaper-menu');
+    if(wm && wm.classList.contains('open')){ wm.classList.remove('open'); return true; }
+    const ep=document.getElementById('emoji-picker');
+    if(ep && (ep.classList.contains('visible') || (ep.style.display && ep.style.display!=='none'))){ ep.classList.remove('visible'); ep.style.display='none'; return true; }
+    const co=document.getElementById('ctx-overlay');
+    if(co && co.style.display && co.style.display!=='none'){ closeContextMenu(); return true; }
+    const pm=document.getElementById('profile-modal');
+    if(pm && pm.style.display && pm.style.display!=='none'){ pm.style.display='none'; return true; }
+    const gm=document.getElementById('group-info-modal');
+    if(gm && gm.style.display && gm.style.display!=='none'){ gm.style.display='none'; return true; }
+  }catch(e){}
+  return false;
+}
+function _navCloseAllScreens(){
+  // Fecha todas as telas de nível superior (sem tocar no histórico).
+  try{ closeChat(); }catch(e){}
+  try{ leaveCinemaRoom(); }catch(e){}
+  try{ closeCinema(); }catch(e){}
+  try{ hideArchivedChats(); }catch(e){}
+  try{ const gm=document.getElementById('group-info-modal'); if(gm) gm.style.display='none'; }catch(e){}
+  try{ const pm=document.getElementById('profile-modal'); if(pm) pm.style.display='none'; }catch(e){}
+}
+function _navShowState(st){
+  // Mostra a tela descrita pelo estado do histórico (usado no popstate).
+  st = st || {s:'home'};
+  _navCurrent = st;
+  _navRestoring = true;
+  try{
+    if(st.s==='chat' && st.id){
+      if(st.isGroup) openGroupChat(st.id); else openChat(st.id);
+    }else if(st.s==='cinema-room' && st.room){
+      enterCinemaRoom(st.room);
+    }else if(st.s==='cinema'){
+      openCinema();
+    }else if(st.s==='archived'){
+      showArchivedChats();
+    }else{
+      _navCloseAllScreens();
+      switchTab('chats');
+    }
+  }finally{
+    _navRestoring = false;
+  }
+}
+window.addEventListener('popstate', (e)=>{
+  // Durante uma call ativa, o voltar não faz nada (não encerra a call).
+  if(_navIsCallActive()){ try{ history.pushState(_navCurrent, ''); }catch(err){} return; }
+  // Modal/menu aberto: fecha ele e fica na tela (re-empilha o estado atual).
+  if(_navCloseTopOverlay()){ try{ history.pushState(_navCurrent, ''); }catch(err){} return; }
+  _navShowState(e.state);
+});
+
 // ====== OPEN CHAT ======
 function setChatAvatar(src){
   const img=document.getElementById('chat_avatar');
@@ -3091,6 +3184,7 @@ async function openChat(contact){
   const _ci=document.getElementById('chat-input');if(_ci){_ci.value='';_ci.style.height='auto';onChatInput(_ci);}
   clearReply();
   activeChat=contact;isGroupChat=false;activeChatType='dm';currentGroupId=null;
+  if(!_navRestoring && !_navSameState(_navCurrent,{s:'chat',id:contact,isGroup:false})) _navPush({s:'chat',id:contact,isGroup:false});
   _activeChatBlockedByOther=false;
   document.getElementById('chat_name').textContent=(window._dnCache&&window._dnCache[contact])||contact;
   document.getElementById('chat_avatar').src='';
@@ -3143,6 +3237,7 @@ async function openGroupChat(groupId){
   const _cig=document.getElementById('chat-input');if(_cig){_cig.value='';_cig.style.height='auto';onChatInput(_cig);}
   clearReply();
   activeChat=groupId;isGroupChat=true;activeChatType='group';currentGroupId=groupId;
+  if(!_navRestoring && !_navSameState(_navCurrent,{s:'chat',id:groupId,isGroup:true})) _navPush({s:'chat',id:groupId,isGroup:true});
   _activeChatBlockedByOther=false;
   document.getElementById('blocked-chat-bar').classList.add('hidden');
   Object.keys(_groupMemberCache).forEach(k=>delete _groupMemberCache[k]);
@@ -3177,6 +3272,7 @@ async function openGroupChat(groupId){
 }
 
 function closeChat(){
+  const _wasOpen=!!activeChat;
   _emitStopTyping();
   _typingUsers.clear();_typingAutoClears.forEach(clearTimeout);_typingAutoClears.clear();
   document.getElementById('chat-room').classList.remove('chat-open');
@@ -3184,6 +3280,10 @@ function closeChat(){
   document.getElementById('attachment-menu')?.classList.remove('open');
   document.getElementById('msg-container').style.backgroundImage='';
   setTimeout(loadChats,400);
+  // Sincroniza o histórico: se o chat estava aberto e empilhado, volta por ele.
+  if(!_navRestoring && _wasOpen && _navCurrent && _navCurrent.s==='chat'){
+    try{ history.back(); }catch(e){}
+  }
 }
 
 function updateChatStatus(isOnline,lastSeen){
@@ -6145,10 +6245,15 @@ function openCinema(){
   switchCinemaTab('rooms');
   loadCinemaRooms();
   loadCinemaInvites();
+  if(!_navRestoring && !_navSameState(_navCurrent,{s:'cinema'})) _navPush({s:'cinema'});
 }
 
 function closeCinema(){
+  const _wasOpen=document.getElementById('cinema-screen').style.display!=='none';
   document.getElementById('cinema-screen').style.display='none';
+  if(!_navRestoring && _wasOpen && _navCurrent && _navCurrent.s==='cinema'){
+    try{ history.back(); }catch(e){}
+  }
 }
 
 function switchCinemaTab(tab){
@@ -6322,6 +6427,7 @@ function enterCinemaRoom(room){
 
   document.getElementById('cinema-chat-messages').innerHTML='<div style="text-align:center;padding:14px;color:var(--text3);font-size:11px;">Chat da sala · as mensagens não ficam salvas</div>';
   socket.emit('cinema_queue_get',{code:room.code});
+  if(!_navRestoring && !_navSameState(_navCurrent,{s:'cinema-room',code:room.code})) _navPush({s:'cinema-room',code:room.code,room:room});
 }
 
 function _cinemaShowVideoAndHideEmpty(){
@@ -6381,6 +6487,9 @@ function leaveCinemaRoom(){
   document.getElementById('cinema-room-screen').style.display='none';
   document.getElementById('cinema-screen').style.display='flex';
   loadCinemaRooms();
+  if(!_navRestoring && _navCurrent && _navCurrent.s==='cinema-room'){
+    try{ history.back(); }catch(e){}
+  }
 }
 
 function _cinemaCleanupRoom(){

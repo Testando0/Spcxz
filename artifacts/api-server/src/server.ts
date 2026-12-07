@@ -4299,34 +4299,51 @@ app.post("/login", async (req, res) => {
 app.get("/chats/:me", (req, res) => {
   const me = req.params.me.toLowerCase().trim();
   db.all(
-    `SELECT m.*, CASE WHEN s = ? THEN r ELSE s END as contact, cs.is_archived, cs.is_pinned
+    `SELECT m.*, CASE WHEN s = ? THEN r ELSE s END as contact, cs.is_archived, cs.is_pinned, cc.cleared_at as cleared_at
      FROM messages m LEFT JOIN chat_settings cs ON cs.username = ? AND cs.contact_id = CASE WHEN s = ? THEN r ELSE s END
+     LEFT JOIN chat_clears cc ON cc.username = ? AND cc.chat_key = 'dm:' || CASE WHEN m.s = ? THEN m.r ELSE m.s END
      WHERE m.s = ? OR m.r = ? ORDER BY m.time DESC`,
-    [me, me, me, me, me],
+    [me, me, me, me, me, me, me],
     (_err: any, rows: any[]) => {
       if (_err) return void res.status(500).json([]);
       const chats = new Map(), users = getUsers();
       (rows || []).forEach((r: any) => {
+        const clearedAt = r.cleared_at || null;
+        const afterClear = !clearedAt || r.time > clearedAt;
         if (!chats.has(r.contact)) {
           const u = users.find((u: any) => u.username === r.contact);
-          let lastMsg = r.c;
-          if (r.type === "image") lastMsg = "📷 Foto";
-          else if (r.type === "video") lastMsg = "🎥 Vídeo";
-          else if (r.type === "audio") lastMsg = "🎤 Áudio";
-          else if (r.type === "sticker") lastMsg = "🎭 Figurinha";
-          else if (r.type === "story_reply") lastMsg = "💬 Respondeu ao status";
           chats.set(r.contact, {
             contact: r.contact, display_name: u?.display_name || r.contact,
             avatar: u?.avatar || "", is_online: isUserOnline(r.contact),
-            last_seen: u?.last_seen || null, last_msg: lastMsg, last_time: r.time, type: r.type,
+            last_seen: u?.last_seen || null,
+            // Sem mensagem após o clear: prévia vazia; last_time = momento
+            // do clear (mantém a ordenação) e sem remetente/ticks.
+            last_msg: "", last_time: clearedAt || "", type: r.type,
             is_archived: r.is_archived || 0, is_pinned: r.is_pinned || 0, unread: 0,
-            last_sender: r.s, last_status: r.status ?? 0,
+            last_sender: "", last_status: 0,
             is_ai: u?.is_ai || false, is_verified: u?.is_verified || false,
           });
         }
-        if (r.r === me && r.status < 2) chats.get(r.contact).unread++;
+        const chat = chats.get(r.contact);
+        if (afterClear) {
+          if (!chat._hasPostClear) {
+            chat._hasPostClear = true;
+            let lastMsg = r.c;
+            if (r.type === "image") lastMsg = "📷 Foto";
+            else if (r.type === "video") lastMsg = "🎥 Vídeo";
+            else if (r.type === "audio") lastMsg = "🎤 Áudio";
+            else if (r.type === "sticker") lastMsg = "🎭 Figurinha";
+            else if (r.type === "story_reply") lastMsg = "💬 Respondeu ao status";
+            chat.last_msg = lastMsg;
+            chat.last_time = r.time;
+            chat.type = r.type;
+            chat.last_sender = r.s;
+            chat.last_status = r.status ?? 0;
+          }
+          if (r.r === me && r.status < 2) chat.unread++;
+        }
       });
-      res.json(Array.from(chats.values()));
+      res.json(Array.from(chats.values()).map((c: any) => { const { _hasPostClear, ...rest } = c; return rest; }));
     }
   );
 });
@@ -4825,15 +4842,15 @@ app.get("/groups/my/:username", (req, res) => {
   const mentionPattern = `%@${username}%`;
   db.all(
     `SELECT g.*, gm.role, gm.muted,
-      (SELECT content FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' ORDER BY gm0.time DESC LIMIT 1) as last_msg,
-      (SELECT type FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' ORDER BY gm0.time DESC LIMIT 1) as last_msg_type,
-      (SELECT time FROM group_messages gm0 WHERE gm0.group_id = g.group_id ORDER BY gm0.time DESC LIMIT 1) as last_msg_time,
-      (SELECT sender FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' ORDER BY gm0.time DESC LIMIT 1) as last_sender,
-      (SELECT COUNT(*) FROM group_messages gmu WHERE gmu.group_id = g.group_id AND gmu.sender != ? AND gmu.sender != '_system_' AND (gm.last_read_at IS NULL OR gmu.time > gm.last_read_at)) as unread,
-      CASE WHEN EXISTS(SELECT 1 FROM group_messages gmn WHERE gmn.group_id = g.group_id AND gmn.sender != ? AND gmn.sender != '_system_' AND (gm.last_read_at IS NULL OR gmn.time > gm.last_read_at) AND gmn.content ILIKE ?) THEN 1 ELSE 0 END as has_mention
+      (SELECT content FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1) as last_msg,
+      (SELECT type FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1) as last_msg_type,
+      COALESCE((SELECT time FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1), (SELECT cleared_at FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id)) as last_msg_time,
+      (SELECT sender FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1) as last_sender,
+      (SELECT COUNT(*) FROM group_messages gmu WHERE gmu.group_id = g.group_id AND gmu.sender != ? AND gmu.sender != '_system_' AND (gm.last_read_at IS NULL OR gmu.time > gm.last_read_at) AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmu.time <= cc.cleared_at)) as unread,
+      CASE WHEN EXISTS(SELECT 1 FROM group_messages gmn WHERE gmn.group_id = g.group_id AND gmn.sender != ? AND gmn.sender != '_system_' AND (gm.last_read_at IS NULL OR gmn.time > gm.last_read_at) AND gmn.content ILIKE ? AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmn.time <= cc.cleared_at)) THEN 1 ELSE 0 END as has_mention
      FROM groups g INNER JOIN group_members gm ON g.group_id = gm.group_id
      WHERE gm.username = ?
-     ORDER BY COALESCE((SELECT time FROM group_messages gmo WHERE gmo.group_id = g.group_id ORDER BY gmo.time DESC LIMIT 1), g.created_at) DESC`,
+     ORDER BY COALESCE((SELECT time FROM group_messages gmo WHERE gmo.group_id = g.group_id AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmo.time <= cc.cleared_at) ORDER BY gmo.time DESC LIMIT 1), (SELECT cleared_at FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id), g.created_at) DESC`,
     [username, username, mentionPattern, username], (_err: any, rows: any) => {
       if (_err) return void res.status(500).json([]);
       res.json(rows || []);
