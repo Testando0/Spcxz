@@ -587,6 +587,13 @@ const _pgInit = async (): Promise<void> => {
       )`);
 
     await client.query(`
+      CREATE TABLE IF NOT EXISTS chat_wallpapers (
+        username TEXT NOT NULL, chat_key TEXT NOT NULL, image_url TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (username, chat_key)
+      )`);
+
+    await client.query(`
       CREATE TABLE IF NOT EXISTS cinema_rooms (
         code TEXT PRIMARY KEY, name TEXT NOT NULL, created_by TEXT NOT NULL,
         is_public INTEGER DEFAULT 1, current_video_id TEXT DEFAULT '',
@@ -3803,6 +3810,39 @@ io.on("connection", (socket: any) => {
     });
   });
 
+  // Limpar conversa: apaga TODAS as mensagens da conversa, para todos.
+  // DM: qualquer um dos dois participantes pode limpar (apaga para os dois).
+  // Grupo: só admin ou criador pode limpar (apaga para todos os membros).
+  socket.on("clear_chat", (data: any) => {
+    const username = (data.username || "").toLowerCase().trim();
+    const contact = (data.contact || "").toLowerCase().trim();
+    if (!username || !contact || username === contact) return;
+    db.run(`DELETE FROM messages WHERE (s = ? AND r = ?) OR (s = ? AND r = ?)`, [username, contact, contact, username], (err: any) => {
+      if (err) return;
+      [username, contact].forEach((u) => {
+        if (onlineUsers.has(u)) onlineUsers.get(u)!.forEach((sid) => io.to(sid).emit("chat_cleared", { with: u === username ? contact : username }));
+      });
+    });
+  });
+
+  socket.on("clear_group_chat", (data: any) => {
+    const username = (data.username || "").toLowerCase().trim();
+    const group_id = data.group_id;
+    if (!username || !group_id) return;
+    db.get(`SELECT gm.role, g.created_by FROM group_members gm JOIN groups g ON g.group_id = gm.group_id WHERE gm.group_id = ? AND gm.username = ?`, [group_id, username], (_err: any, mem: any) => {
+      const isAdminOrOwner = mem && (mem.role === "admin" || (mem.created_by || "").toLowerCase() === username);
+      if (!isAdminOrOwner) return;
+      db.run(`DELETE FROM group_messages WHERE group_id = ?`, [group_id], (err: any) => {
+        if (err) return;
+        db.all(`SELECT username FROM group_members WHERE group_id = ?`, [group_id], (_e: any, members: any[]) => {
+          if (members) members.forEach((m) => {
+            if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("group_chat_cleared", { group_id }));
+          });
+        });
+      });
+    });
+  });
+
   socket.on("react_group_msg", (data: any) => {
     const { id, reaction, group_id } = data;
     db.run(`UPDATE group_messages SET reaction = ? WHERE id = ?`, [reaction, id], (err: any) => {
@@ -4628,6 +4668,43 @@ app.post("/update-profile", async (req, res) => {
   }
   const { password, ...safe } = _usersCache[idx];
   res.json({ ok: true, user: safe });
+});
+
+// Papel de parede POR CONVERSA: cada usuário pode ter um fundo diferente em
+// cada DM/grupo. chat_key = "dm:<usuario>" ou "group:<id>". O fundo global
+// (users.bg_image) continua valendo quando não há um por conversa.
+app.post("/chat-wallpaper", async (req, res) => {
+  const { username, chat_key, image } = req.body || {};
+  if (!username || !chat_key || !image || typeof image !== "string" || !image.startsWith("data:")) return void res.status(400).json({ error: "Dados inválidos" });
+  const un = String(username).toLowerCase().trim();
+  const key = String(chat_key).trim();
+  const saved = await saveBase64File(image, "uploads", "chatbg_" + un);
+  if (!saved) return void res.status(500).json({ error: "Não foi possível salvar a imagem. Tente novamente." });
+  db.run(`INSERT INTO chat_wallpapers (username, chat_key, image_url) VALUES (?, ?, ?) ON CONFLICT (username, chat_key) DO UPDATE SET image_url = EXCLUDED.image_url, updated_at = now()`, [un, key, saved], (err: any) => {
+    if (err) return void res.status(503).json({ error: "Banco de dados indisponível. Tente novamente." });
+    res.json({ ok: true, image_url: saved });
+  });
+});
+
+app.post("/chat-wallpaper/remove", async (req, res) => {
+  const { username, chat_key } = req.body || {};
+  if (!username || !chat_key) return void res.status(400).json({ error: "Dados inválidos" });
+  const un = String(username).toLowerCase().trim();
+  const key = String(chat_key).trim();
+  db.run(`DELETE FROM chat_wallpapers WHERE username = ? AND chat_key = ?`, [un, key], (err: any) => {
+    if (err) return void res.status(503).json({ error: "Banco de dados indisponível. Tente novamente." });
+    res.json({ ok: true });
+  });
+});
+
+app.get("/chat-wallpapers/:username", (req, res) => {
+  const un = String(req.params.username || "").toLowerCase().trim();
+  db.all(`SELECT chat_key, image_url FROM chat_wallpapers WHERE username = ?`, [un], (err: any, rows: any[]) => {
+    if (err) return void res.status(503).json({ error: "Banco de dados indisponível. Tente novamente." });
+    const wallpapers: Record<string, string> = {};
+    (rows || []).forEach((r: any) => { wallpapers[r.chat_key] = r.image_url; });
+    res.json({ wallpapers });
+  });
 });
 
 app.post("/update-password", async (req, res) => {

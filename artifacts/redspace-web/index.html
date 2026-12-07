@@ -1166,6 +1166,7 @@ img[src=""]{display:none;}
  <input type="file" id="media_input" accept="image/*,video/*,audio/*" style="display:none" onchange="sendMedia(event)">
 <input type="file" id="avatar_file" accept="image/*" style="display:none" onchange="upload('avatar',event)">
 <input type="file" id="bg_image_file" accept="image/*" style="display:none" onchange="upload('bg_image',event)">
+<input type="file" id="chat_wallpaper_file" accept="image/*" style="display:none" onchange="uploadChatWallpaper(event)">
 <input type="file" id="story_input" accept="image/*,video/*" style="display:none" onchange="handleStoryFile(event)">
 
 <!-- Group poll composer -->
@@ -1529,6 +1530,26 @@ img[src=""]{display:none;}
     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 5-3v10l-5-3z"/></svg>
     <span>Chamada de vídeo</span>
   </button>
+  <div style="height:1px;background:rgba(255,255,255,.1);margin:2px 4px;"></div>
+  <button onclick="openChatWallpaperMenu()">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+    <span>Fundo</span>
+  </button>
+  <button onclick="confirmClearChat()">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+    <span>Limpar</span>
+  </button>
+</div>
+
+<div id="wallpaper-menu" class="call-menu" onclick="event.stopPropagation()">
+  <button onclick="pickChatWallpaper()">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+    <span>Escolher imagem</span>
+  </button>
+  <button id="wallpaper-remove-btn" onclick="removeChatWallpaper()" style="display:none;">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 011-1h6a1 1 0 011 1v2"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>
+    <span>Remover fundo</span>
+  </button>
 </div>
 
 <!-- Call Overlay -->
@@ -1651,6 +1672,7 @@ let currentGroupId=null,currentGroupData=null,isGroupAdmin=false;
 let _typingTimer=null,_isTyping=false,_typingUsers=new Map(),_typingAutoClears=new Map();
 let replyCtx=null;
 let settings={readReceipts:true,lastSeen:true,wallpaper:''};
+let chatWallpapers={};
 let autoRefreshTimer=null;
 let activeStories=[],storyGroupIndex=0,storyIndex=0,storyTimer=null;
 let storyProgressDuration=0,storyProgressRemaining=0,storyProgressStartedAt=0;
@@ -1738,6 +1760,7 @@ function enter(u){
   window._myIsVip=!!u.is_vip;
   if(u.is_verified){const fab=document.getElementById('fab-admin-item');if(fab)fab.style.display='flex';}
   loadMyBlockedList();
+  fetch(`/chat-wallpapers/${encodeURIComponent(me)}`).then(r=>r.json()).then(d=>{if(d&&d.wallpapers){chatWallpapers=d.wallpapers;localStorage.setItem('chatWallpapers',JSON.stringify(chatWallpapers));}}).catch(()=>{});
   initSocket();loadChats();loadStories();buildSettings();loadFriendRequests();
   setupFcmPushNotifications(me);
   // Chamada que chegou com o app fechado: o socket reenvia a oferta ao
@@ -1827,8 +1850,89 @@ function startSelectedCall(type){
   document.getElementById('call-menu')?.classList.remove('open');
   initiateCall(type);
 }
+// ====== FUNDO POR CONVERSA + LIMPAR CONVERSA ======
+function _chatKey(){
+  if(isGroupChat&&currentGroupId)return 'group:'+currentGroupId;
+  if(!isGroupChat&&activeChat)return 'dm:'+String(activeChat).toLowerCase();
+  return '';
+}
+function _applyChatWallpaper(){
+  const mc=document.getElementById('msg-container');
+  if(!mc)return;
+  const key=_chatKey();
+  const url=(key&&chatWallpapers[key])||settings.wallpaper||'';
+  mc.style.backgroundImage=url?`url(${mediaUrl(url)})`:'';
+}
+function openChatWallpaperMenu(){
+  document.getElementById('call-menu')?.classList.remove('open');
+  if(!activeChat)return showToast('Abra uma conversa para mudar o fundo','info');
+  const menu=document.getElementById('wallpaper-menu');
+  if(!menu)return;
+  const btn=document.getElementById('btn-call');
+  const r=btn.getBoundingClientRect();
+  menu.style.top=(r.bottom+6)+'px';
+  menu.style.right=Math.max(8,window.innerWidth-r.right)+'px';
+  const key=_chatKey();
+  const rm=document.getElementById('wallpaper-remove-btn');
+  if(rm)rm.style.display=(key&&chatWallpapers[key])?'flex':'none';
+  menu.classList.toggle('open');
+}
+function pickChatWallpaper(){
+  document.getElementById('wallpaper-menu')?.classList.remove('open');
+  document.getElementById('chat_wallpaper_file').click();
+}
+async function uploadChatWallpaper(event){
+  const file=event.target.files[0];
+  event.target.value='';
+  if(!file||!activeChat)return;
+  const key=_chatKey();
+  if(!key)return;
+  const reader=new FileReader();
+  reader.onload=async ev=>{
+    try{
+      const r=await fetch('/chat-wallpaper',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:me,chat_key:key,image:ev.target.result})}).catch(()=>null);
+      if(r&&r.ok){
+        const d=await r.json().catch(()=>({}));
+        if(d&&d.image_url){
+          chatWallpapers[key]=d.image_url;
+          localStorage.setItem('chatWallpapers',JSON.stringify(chatWallpapers));
+          _applyChatWallpaper();
+          showToast('Fundo da conversa atualizado!','success');
+          return;
+        }
+      }
+      showToast('Não foi possível mudar o fundo. Tente novamente.','error');
+    }catch(e){showToast('Não foi possível mudar o fundo. Tente novamente.','error');}
+  };
+  reader.readAsDataURL(file);
+}
+async function removeChatWallpaper(){
+  document.getElementById('wallpaper-menu')?.classList.remove('open');
+  const key=_chatKey();
+  if(!key||!chatWallpapers[key])return;
+  try{
+    const r=await fetch('/chat-wallpaper/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:me,chat_key:key})}).catch(()=>null);
+    if(r&&r.ok){
+      delete chatWallpapers[key];
+      localStorage.setItem('chatWallpapers',JSON.stringify(chatWallpapers));
+      _applyChatWallpaper();
+      showToast('Fundo da conversa removido','success');
+    }else showToast('Não foi possível remover o fundo. Tente novamente.','error');
+  }catch(e){showToast('Não foi possível remover o fundo. Tente novamente.','error');}
+}
+function confirmClearChat(){
+  document.getElementById('call-menu')?.classList.remove('open');
+  if(!activeChat)return showToast('Abra uma conversa para limpar','info');
+  if(isGroupChat&&!isGroupAdmin)return showToast('Só administradores podem limpar o grupo','error');
+  const name=isGroupChat?(currentGroupData?.name||'este grupo'):((window._dnCache&&window._dnCache[activeChat])||activeChat);
+  showConfirm(`Apagar todas as mensagens de ${name}? Esta ação não pode ser desfeita.`,()=>{
+    if(isGroupChat)socket.emit('clear_group_chat',{username:me,group_id:currentGroupId});
+    else socket.emit('clear_chat',{username:me,contact:activeChat});
+  },'Apagar tudo',true);
+}
 document.addEventListener('click',()=>{
   document.getElementById('call-menu')?.classList.remove('open');
+  document.getElementById('wallpaper-menu')?.classList.remove('open');
   document.getElementById('attachment-menu')?.classList.remove('open');
 });
 
@@ -2279,6 +2383,15 @@ function initSocket(){
     if(el){el.style.opacity='0.4';const b=el.querySelector('.msg-bubble');if(b){b.innerHTML='<p>🗑 Apagado</p>';}}
   });
 
+  socket.on('chat_cleared',({with:other})=>{
+    if(!isGroupChat&&activeChat&&String(activeChat).toLowerCase()===String(other||'').toLowerCase()){
+      document.getElementById('msg-container').innerHTML='';
+      _lastDMMsg={isMe:null,wrap:null,t:0};
+      showToast('Conversa limpa','info');
+    }
+    loadChats();
+  });
+
   socket.on('msg_reacted',({id,reaction})=>{
     const el=document.getElementById('msg-'+id);
     if(el){
@@ -2291,6 +2404,15 @@ function initSocket(){
   socket.on('group_msg_deleted',({id})=>{
     const el=document.getElementById('msg-'+id);
     if(el){el.style.opacity='0.4';const b=el.querySelector('.msg-bubble');if(b){b.innerHTML='<p>🗑 Apagado</p>';}}
+  });
+
+  socket.on('group_chat_cleared',({group_id})=>{
+    if(isGroupChat&&currentGroupId===group_id){
+      document.getElementById('msg-container').innerHTML='';
+      _lastGrpMsg={who:null,wrap:null,t:0};
+      showToast('Conversa limpa','info');
+    }
+    loadChats();
   });
 
   socket.on('group_msg_reacted',({id,reaction})=>{
@@ -2808,8 +2930,7 @@ async function openChat(contact){
   updateAttachmentMenu();
   document.getElementById('chat_verified_badge').innerHTML='';
   document.getElementById('chat_verified_badge').classList.add('hidden');
-  if(settings.wallpaper)document.getElementById('msg-container').style.backgroundImage=`url(${mediaUrl(settings.wallpaper)})`;
-  else document.getElementById('msg-container').style.backgroundImage='';
+  _applyChatWallpaper();
 
   const [msgs,userR]=await Promise.all([
     fetch(`/messages/${encodeURIComponent(me)}/${encodeURIComponent(contact)}`).then(r=>r.json()).catch(()=>[]),
@@ -2853,6 +2974,7 @@ async function openGroupChat(groupId){
   document.getElementById('chat-room').classList.add('chat-open');
   document.getElementById('btn-call').style.display='inline-flex';
   updateAttachmentMenu();
+  _applyChatWallpaper();
   document.getElementById('chat_verified_badge').innerHTML='';
   document.getElementById('chat_verified_badge').classList.add('hidden');
   const [gData,msgs]=await Promise.all([
@@ -8212,6 +8334,7 @@ function _initGameSocketHandlers(){
 window.onload=function(){
   const saved=localStorage.getItem('chatSettings');
   if(saved){try{Object.assign(settings,JSON.parse(saved));}catch(e){}}
+  try{const _cw=localStorage.getItem('chatWallpapers');if(_cw)chatWallpapers=JSON.parse(_cw)||{};}catch(e){}
   loadSavedTheme();
   const savedMe=localStorage.getItem('me');
   if(savedMe){
