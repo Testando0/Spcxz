@@ -2684,6 +2684,40 @@ function initSocket(){
     if(window._chats)renderChats(window._chats);
   });
 
+  socket.on('user_verified_update',({username,is_verified})=>{
+    // Update chats cache
+    if(window._chats){
+      window._chats.forEach(c=>{if(!c.isGroup&&c.contact===username){c.is_verified=is_verified;}});
+    }
+    // Update group member cache
+    if(_groupMemberCache&&_groupMemberCache[username]){
+      _groupMemberCache[username].is_verified=is_verified;
+    }
+    // If this is the logged-in user, update their admin flag and panel access
+    if(username===me){
+      window._myIsVerified=!!is_verified;
+      const fab=document.getElementById('fab-admin-item');
+      if(fab)fab.style.display=is_verified?'flex':'none';
+      buildSettings();
+      if(is_verified)showToast('🛡️ Você agora é admin da REDSPACE! Painel admin liberado.','success');
+      else showToast('ℹ️ Seu acesso de admin foi removido.','info');
+    }
+    // If the active chat is open for this user, refresh the header badge
+    if(activeChat===username&&!isGroupChat){
+      const vb=document.getElementById('chat_verified_badge');
+      if(vb){
+        let badges='';
+        const cached=window._chats&&window._chats.find(c=>!c.isGroup&&c.contact===username);
+        if(is_verified||cached?.is_ai)badges+=verifiedBadgeHTML();
+        else if(cached?.is_vip)badges+=vipBadgeHTML();
+        if(badges){vb.innerHTML=badges;vb.classList.remove('hidden');}
+        else{vb.innerHTML='';vb.classList.add('hidden');}
+      }
+    }
+    // Refresh chat list to update verified badge
+    if(window._chats)renderChats(window._chats);
+  });
+
   socket.on('call_offer',async data=>{
     window._pendingOffer=data.offer;
     showIncomingCall({from:data.from,type:data.type||'voice',callerName:data.callerName||data.from,callerAvatar:data.callerAvatar||''});

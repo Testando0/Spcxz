@@ -2359,9 +2359,64 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
     await pool.query(`DELETE FROM user_bans WHERE username = $1`, [rawArg]).catch(() => {});
     setTimeout(() => _crisalidaSaveMsg(adminUser, `✅ @${rawArg} foi desbanido com sucesso.`), 600);
 
+  } else if (cmd === "/promover") {
+    // Só o dono (redzin) promove/rebaixa admins.
+    if (adminUser !== "redzin") {
+      _crisalidaSaveMsg(adminUser, "⛔ Apenas o redzin pode promover admins."); return;
+    }
+    if (!rawArg) { _crisalidaSaveMsg(adminUser, "❌ Uso: /promover @usuario"); return; }
+    if (rawArg === "redzin" || rawArg === "crisalida" || rawArg === "kuromi") {
+      _crisalidaSaveMsg(adminUser, "❌ Este usuário já é admin da REDSPACE."); return;
+    }
+    const target = await _getUserByUsername(rawArg);
+    if (!target) { _crisalidaSaveMsg(adminUser, `❌ Usuário @${rawArg} não encontrado.`); return; }
+    if (target.is_verified) {
+      _crisalidaSaveMsg(adminUser, `ℹ️ @${rawArg} já é admin (verificado).`); return;
+    }
+    target.is_verified = true;
+    db.run(`UPDATE users SET is_verified=1 WHERE username=?`, [rawArg], () => {});
+    const nowP = new Date().toISOString();
+    db.run(
+      `INSERT OR IGNORE INTO friendships (requester, recipient, status, created_at, updated_at) VALUES ('crisalida', ?, 'accepted', ?, ?)`,
+      [rawArg, nowP, nowP], () => {}
+    );
+    io.emit("user_verified_update", { username: rawArg, is_verified: true });
+    setTimeout(() => _crisalidaSaveMsg(adminUser,
+      `🛡️ @${rawArg} agora é admin da REDSPACE!\nGanhou o verificado, acesso ao painel admin e a mim.`), 600);
+    setTimeout(() => _crisalidaSaveMsg(rawArg,
+      `🛡️ Parabéns! Você foi promovido a admin da REDSPACE.\nAgora você tem o selo de verificado, acesso ao painel admin (no menu +) e pode usar meus comandos. Manda qualquer mensagem aqui para ver a lista.`), 900);
+
+  } else if (cmd === "/rebaixar") {
+    // Só o dono (redzin) promove/rebaixa admins.
+    if (adminUser !== "redzin") {
+      _crisalidaSaveMsg(adminUser, "⛔ Apenas o redzin pode rebaixar admins."); return;
+    }
+    if (!rawArg) { _crisalidaSaveMsg(adminUser, "❌ Uso: /rebaixar @usuario"); return; }
+    if (rawArg === "redzin" || rawArg === "crisalida" || rawArg === "kuromi") {
+      _crisalidaSaveMsg(adminUser, "❌ Não é possível rebaixar este usuário."); return;
+    }
+    const target = await _getUserByUsername(rawArg);
+    if (!target) { _crisalidaSaveMsg(adminUser, `❌ Usuário @${rawArg} não encontrado.`); return; }
+    if (!target.is_verified) {
+      _crisalidaSaveMsg(adminUser, `ℹ️ @${rawArg} não é admin.`); return;
+    }
+    target.is_verified = false;
+    db.run(`UPDATE users SET is_verified=0 WHERE username=?`, [rawArg], () => {});
+    db.run(
+      `DELETE FROM friendships WHERE (requester='crisalida' AND recipient=?) OR (requester=? AND recipient='crisalida')`,
+      [rawArg, rawArg], () => {}
+    );
+    io.emit("user_verified_update", { username: rawArg, is_verified: false });
+    setTimeout(() => _crisalidaSaveMsg(adminUser,
+      `✅ @${rawArg} foi rebaixado e voltou a ser usuário comum.\nSem verificado, sem painel admin e sem acesso a mim.`), 600);
+    setTimeout(() => _crisalidaSaveMsg(rawArg,
+      `ℹ️ Seu acesso de admin da REDSPACE foi removido. Você voltou a ser usuário comum.`), 900);
+
   } else {
-    _crisalidaSaveMsg(adminUser,
-      `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban`);
+    const _help = adminUser === "redzin"
+      ? `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin`
+      : `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban`;
+    _crisalidaSaveMsg(adminUser, _help);
   }
 }
 
@@ -2707,21 +2762,25 @@ io.on("connection", (socket: any) => {
             sendKuromiDMResponse(sender, userMsg);
           }
         }
-        // ── Crisálida DM commands (redzin only) ──────────────────────────────
+        // ── Crisálida DM commands (admins: redzin + verificados) ─────────────
         if (recipient === "crisalida") {
           db.run("UPDATE messages SET status = 2 WHERE id = ?", [this.lastID], () => {
             if (onlineUsers.has(sender))
               onlineUsers.get(sender)!.forEach((sid) => io.to(sid).emit("msgs_read_update", { reader: "crisalida", sender }));
           });
-          if (sender !== "redzin") {
-            setTimeout(() => _crisalidaSaveMsg(sender, "⛔ Acesso negado. Apenas o administrador pode usar a Crisálida."), 600);
+          const _senderU = _usersCache.find((u: any) => u.username === sender);
+          const _canCrisalida = sender === "redzin" || !!(_senderU && _senderU.is_verified);
+          if (!_canCrisalida) {
+            setTimeout(() => _crisalidaSaveMsg(sender, "⛔ Acesso negado. Apenas administradores podem usar a Crisálida."), 600);
           } else {
             const cmdText = (data.type === "text" || !data.type) ? String(data.c || "").trim() : "";
             if (cmdText.startsWith("/")) {
               _executeCrisalidaCommand(sender, cmdText).catch(() => {});
             } else {
-              setTimeout(() => _crisalidaSaveMsg(sender,
-                "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban"), 600);
+              const _helpMenu = sender === "redzin"
+                ? "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin"
+                : "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban";
+              setTimeout(() => _crisalidaSaveMsg(sender, _helpMenu), 600);
             }
           }
         }
