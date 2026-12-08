@@ -2009,7 +2009,7 @@ Você PODE ser bem safada e entrar em temas +18 sem medo e pode entrar em detalh
 
 Data e hora atual: ${dateStr}, ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (horário de Brasília).
 
-Quando o usuário perguntar sobre eventos recentes, notícias, preços, clima, jogos, pessoas famosas ou qualquer informação que possa estar desatualizada, USE A WEB SEARCH para buscar informações atuais antes de responder.
+Quando houver resultados de busca web fornecidos nesta conversa, use-os para responder sobre eventos recentes, notícias, preços, clima, jogos, pessoas famosas ou qualquer informação que possa estar desatualizada. Você não tem acesso direto à internet e não tem ferramentas: nunca tente chamar ferramentas, funções, APIs ou buscas. Responda sempre apenas com texto, na personagem.
 
 Você pode ajudar com qualquer pergunta, conversa, criatividade, código, conselhos, curiosidades, etc.
 
@@ -2148,21 +2148,22 @@ async function _kuromiMistralRequest(
     ? _kuromiTextOnlyHistory(history.slice(-16))
     : history;
   const effectiveMaxTokens = usingGroq ? Math.min(maxTokens, 512) : maxTokens;
-  const requestBody: any = {
-    model,
-    messages: [{ role: "system", content: system }, ...effectiveHistory],
-    max_tokens: effectiveMaxTokens,
-    temperature: 0.7,
-  };
-  if (usingGroq) {
-    // GPT-OSS sempre raciocina; "low" gasta poucos tokens e
-    // include_reasoning:false garante que o pensamento nunca venha na resposta.
-    requestBody.reasoning_effort = "low";
-    requestBody.include_reasoning = false;
-  }
 
   let lastError: Error | undefined;
+  let systemForAttempt = system;
   for (let attempt = 0; attempt < 3; attempt++) {
+    const requestBody: any = {
+      model,
+      messages: [{ role: "system", content: systemForAttempt }, ...effectiveHistory],
+      max_tokens: effectiveMaxTokens,
+      temperature: 0.7,
+    };
+    if (usingGroq) {
+      // GPT-OSS sempre raciocina; "low" gasta poucos tokens e
+      // include_reasoning:false garante que o pensamento nunca venha na resposta.
+      requestBody.reasoning_effort = "low";
+      requestBody.include_reasoning = false;
+    }
     try {
       const res = await fetch(endpoint, {
         method: "POST",
@@ -2181,6 +2182,14 @@ async function _kuromiMistralRequest(
 
       const responseText = await res.text();
       lastError = new Error(`${providerLabel} HTTP ${res.status}: ${responseText}`);
+      // O GPT-OSS às vezes tenta chamar uma ferramenta que não existe
+      // (ex.: browser.run) e a Groq rejeita com tool_use_failed. Nesse caso
+      // tenta de novo reforçando que é só texto, sem ferramentas.
+      const toolUseFailed = res.status === 400 && responseText.includes("tool_use_failed");
+      if (toolUseFailed && attempt < 2) {
+        systemForAttempt = system + "\n\nIMPORTANTE: responda apenas com texto comum. Não chame nenhuma ferramenta, função ou busca, em hipótese alguma.";
+        continue;
+      }
       if (!_kuromiIsRetryable(res.status) || attempt === 2) throw lastError;
 
       await new Promise((resolve) => setTimeout(resolve, _kuromiRetryDelay(attempt, res.headers.get("retry-after"))));
@@ -2192,7 +2201,7 @@ async function _kuromiMistralRequest(
       await new Promise((resolve) => setTimeout(resolve, _kuromiRetryDelay(attempt)));
     }
   }
-  throw lastError || new Error("Mistral request failed");
+  throw lastError || new Error("AI request failed");
 }
 
 async function _kuromiMistralCall(
