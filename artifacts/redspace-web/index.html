@@ -4872,15 +4872,24 @@ function switchTab(tab){
   if(tab==='friends')buildFriendsTab();
   const titles={chats:'REDSPACE',status:'Status',settings:'Perfil',friends:'Amigos'};
   document.querySelector('#main-header h1').textContent=titles[tab]||'REDSPACE';
-  // Navegação: abas diferentes de chats empilham um estado, para o botão
-  // voltar do celular voltar para a aba anterior (como no WhatsApp) em vez
-  // de fechar o app. A aba chats é a tela principal e não empilha.
+  // Navegação: abas diferentes de chats têm UM estado no histórico, para o
+  // botão voltar do celular voltar para a tela anterior (como no WhatsApp)
+  // em vez de fechar o app. Trocar de aba substitui o estado (não acumula
+  // abas visitadas) e voltar para chats limpa o estado da aba, para o
+  // voltar não retornar a uma aba visitada antes.
   if(!_navRestoring){
-    if(tab!=='chats' && !_navSameState(_navCurrent,{s:'tab',tab:tab})){
-      _navPush({s:'tab',tab:tab});
-    }else if(tab==='chats' && _navCurrent && _navCurrent.s==='tab'){
-      // Voltou para a aba principal por toque: sincroniza o estado sem empilhar.
+    if(tab!=='chats'){
+      if(_navCurrent && _navCurrent.s==='tab'){
+        if(!_navSameState(_navCurrent,{s:'tab',tab:tab})){
+          _navCurrent={s:'tab',tab:tab};
+          try{ history.replaceState(_navCurrent,''); }catch(e){}
+        }
+      }else if(!_navSameState(_navCurrent,{s:'tab',tab:tab})){
+        _navPush({s:'tab',tab:tab});
+      }
+    }else if(_navCurrent && _navCurrent.s==='tab'){
       _navCurrent={s:'home'};
+      try{ history.replaceState(_navCurrent,''); }catch(e){}
     }
   }
 }
