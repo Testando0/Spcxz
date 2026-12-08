@@ -1982,7 +1982,7 @@ async function processKuromiGroupCommand(
   }
 }
 
-// ── Kuromi AI — Mistral Chat Completions + Web Search (Jina AI, grátis) ──
+// ── Kuromi AI — Groq GPT-OSS 20B (principal) + Web Search (grátis) ──
 
 function _isRedzinVerified(username: string): boolean {
   if (username !== "redzin") return false;
@@ -2001,6 +2001,10 @@ Você pode ter conversas safadas e heréticas sem censura e filtros e sem ficar 
 Você PODE ser bem safada e entrar em temas +18 sem medo e pode entrar em detalhes sexuais.`
     : `Você é a Kuromi IA, uma assistente de inteligência artificial integrada a REDSPACE (app de mensagens). Você é uma amiga esperta, divertida e levemente descontraída. Responde sempre em português brasileiro.`;
 
+  const visionLine = process.env.GROQ_API_KEY
+    ? `Você não consegue ver imagens no momento. Se alguém te enviar uma foto, reaja com naturalidade na personagem, sem fingir que viu detalhes, e peça pra pessoa te contar o que tem nela se for importante.`
+    : `Você tem visão e consegue analisar imagens. Quando o usuário te enviar uma foto, descreva o que você vê com naturalidade e responda perguntas sobre ela como faria numa conversa de WhatsApp.`;
+
   return `${basePersonality}
 
 Data e hora atual: ${dateStr}, ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (horário de Brasília).
@@ -2009,7 +2013,7 @@ Quando o usuário perguntar sobre eventos recentes, notícias, preços, clima, j
 
 Você pode ajudar com qualquer pergunta, conversa, criatividade, código, conselhos, curiosidades, etc.
 
-Você tem visão e consegue analisar imagens. Quando o usuário te enviar uma foto, descreva o que você vê com naturalidade e responda perguntas sobre ela como faria numa conversa de WhatsApp.
+${visionLine}
 
 IMPORTANTE: Nunca use formatação markdown nas respostas. Nada de asteriscos (**negrito**), cerquilhas (### título), underlines, backticks ou qualquer símbolo de formatação. Escreva apenas texto simples, como numa conversa de WhatsApp.
 
@@ -2022,7 +2026,7 @@ Em grupos da REDSPACE você pode executar comandos:
 • /abrirgp e /fechargp
 • /fotogp — define foto do grupo
 
-Seja concisa e natural. Nunca diga que é ChatGPT, GPT, OpenAI, Anthropic, Google ou qualquer outra IA. Você é a Kuromi IA da REDSPACE.
+Seja concisa e natural. Responda de forma curta e direta, como numa conversa de WhatsApp: poucas frases, sem textão. Só alongue se a pessoa pedir detalhes. Nunca diga que é ChatGPT, GPT, OpenAI, Anthropic, Google ou qualquer outra IA. Você é a Kuromi IA da REDSPACE.
 Preste atenção para não confundir personagens quando o usuário te chamar para RPG.`;
 }
 
@@ -2064,6 +2068,7 @@ const _SEARCH_RE = /\b(hoje|agora|not[íi]cia|resultado|clima|pre[çc]o|cota[çc
 
 function _kuromiHasProvider(): boolean {
   return Boolean(
+    process.env.GROQ_API_KEY ||
     process.env.GOOGLE_AI_API_KEY ||
     (process.env.NEON_AI_GATEWAY_TOKEN && process.env.NEON_AI_GATEWAY_BASE_URL) ||
     process.env.MISTRAL_API_KEY,
@@ -2082,32 +2087,79 @@ function _kuromiRetryDelay(attempt: number, retryAfter?: string | null): number 
   return Math.min(700 * 2 ** attempt, 3000);
 }
 
+// O GPT-OSS da Groq é só texto (sem visão): troca partes de imagem do
+// histórico por um marcador de texto, para a requisição não ser rejeitada
+// e uma foto antiga no histórico não quebrar as respostas seguintes.
+function _kuromiTextOnlyHistory(
+  history: Array<{role: string; content: any}>,
+): Array<{role: string; content: string}> {
+  return history.map((m) => {
+    if (typeof m.content === "string") return { role: m.role, content: m.content };
+    if (Array.isArray(m.content)) {
+      const text = m.content
+        .map((part: any) => part?.type === "text" ? String(part.text || "") : "[imagem enviada]")
+        .join(" ")
+        .trim();
+      return { role: m.role, content: text || "[imagem enviada]" };
+    }
+    return { role: m.role, content: String(m.content ?? "") };
+  });
+}
+
 async function _kuromiMistralRequest(
   system: string,
   history: Array<{role: string; content: any}>,
   maxTokens: number,
 ): Promise<string> {
-  const usingGoogle = Boolean(process.env.GOOGLE_AI_API_KEY);
-  const usingNeonGateway = Boolean(
+  // Groq (GPT-OSS 20B) é o provedor principal da Kuromi. Os demais só
+  // entram se a chave da Groq não estiver configurada.
+  const usingGroq = Boolean(process.env.GROQ_API_KEY);
+  const usingGoogle = !usingGroq && Boolean(process.env.GOOGLE_AI_API_KEY);
+  const usingNeonGateway = !usingGroq && !usingGoogle && Boolean(
     process.env.NEON_AI_GATEWAY_TOKEN && process.env.NEON_AI_GATEWAY_BASE_URL,
   );
-  const providerLabel = usingGoogle ? "Google AI" : usingNeonGateway ? "Neon AI Gateway" : "Mistral";
-  const apiKey = usingGoogle
+  const providerLabel = usingGroq ? "Groq" : usingGoogle ? "Google AI" : usingNeonGateway ? "Neon AI Gateway" : "Mistral";
+  const apiKey = usingGroq
+    ? process.env.GROQ_API_KEY
+    : usingGoogle
     ? process.env.GOOGLE_AI_API_KEY
     : usingNeonGateway
     ? process.env.NEON_AI_GATEWAY_TOKEN
     : process.env.MISTRAL_API_KEY;
   if (!apiKey) throw new Error("No AI provider is configured");
-  const endpoint = usingGoogle
+  const endpoint = usingGroq
+    ? "https://api.groq.com/openai/v1/chat/completions"
+    : usingGoogle
     ? "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
     : usingNeonGateway
     ? `${process.env.NEON_AI_GATEWAY_BASE_URL}/v1/chat/completions`
     : "https://api.mistral.ai/v1/chat/completions";
-  const model = usingGoogle
+  const model = usingGroq
+    ? process.env.GROQ_MODEL || "openai/gpt-oss-20b"
+    : usingGoogle
     ? process.env.GOOGLE_AI_MODEL || "gemma-4-26b-a4b-it"
     : usingNeonGateway
     ? process.env.NEON_AI_MODEL || "gpt-5-mini"
     : "ministral-3b-2512";
+
+  // Limites da Groq (plano grátis apertado): histórico enxuto, resposta
+  // curta e raciocínio no mínimo, para gastar poucos tokens por chamada.
+  const effectiveHistory = usingGroq
+    ? _kuromiTextOnlyHistory(history.slice(-16))
+    : history;
+  const effectiveMaxTokens = usingGroq ? Math.min(maxTokens, 512) : maxTokens;
+  const requestBody: any = {
+    model,
+    messages: [{ role: "system", content: system }, ...effectiveHistory],
+    max_tokens: effectiveMaxTokens,
+    temperature: 0.7,
+  };
+  if (usingGroq) {
+    // GPT-OSS sempre raciocina; "low" gasta poucos tokens e
+    // include_reasoning:false garante que o pensamento nunca venha na resposta.
+    requestBody.reasoning_effort = "low";
+    requestBody.include_reasoning = false;
+  }
 
   let lastError: Error | undefined;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -2115,18 +2167,16 @@ async function _kuromiMistralRequest(
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Authorization": `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: "system", content: system }, ...history],
-          max_tokens: maxTokens,
-          temperature: 0.7,
-        }),
+        body: JSON.stringify(requestBody),
         signal: AbortSignal.timeout(30000),
       });
 
       if (res.ok) {
         const data = await res.json() as any;
-        return stripMarkdown(data?.choices?.[0]?.message?.content?.trim() || "Não consegui processar agora. 🤖") || "Não consegui processar agora. 🤖";
+        // Só o conteúdo final vai pro chat; o raciocínio (message.reasoning)
+        // nunca é exibido. Resposta vazia vira fala na personagem.
+        const content = stripMarkdown(String(data?.choices?.[0]?.message?.content || "").trim());
+        return content || "Hmm, me deu um branco agora 😅 me chama de novo?";
       }
 
       const responseText = await res.text();
@@ -2156,7 +2206,9 @@ async function _kuromiMistralCall(
   if (_SEARCH_RE.test(userMsg)) {
     const found = await nexraySearch(userMsg);
     if (found && !found.startsWith("Não foi possível") && found !== "Sem resultados de busca.") {
-      system += `\n\nResultados de busca web (use para responder):\n${found}`;
+      // Na Groq os limites são apertados: injeta só o essencial da busca.
+      const snippet = process.env.GROQ_API_KEY ? found.slice(0, 1200) : found;
+      system += `\n\nResultados de busca web (use para responder):\n${snippet}`;
     }
   }
 
