@@ -100,17 +100,20 @@ jobs:
           yes | "$SDKMANAGER" --licenses
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Use shared debug keystore (mesma assinatura em todo build)
+      - name: Use release keystore (secret do GitHub)
         working-directory: artifacts/redspace-web
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
         run: |
-          # O Gradle não usa o keystore de ~/.android de forma confiável no CI,
-          # então o keystore fixo é declarado explicitamente no build.gradle.
-          cp debug.keystore android/app/debug.keystore
+          # Chave de assinatura guardada nos Secrets do GitHub, fora do repo.
+          echo "$RELEASE_KEYSTORE_B64" | base64 -d > android/app/release.keystore
           python3 scripts/use-shared-debug-keystore.py
-          ls -l android/app/debug.keystore
+          ls -l android/app/release.keystore
 
       - name: Build debug APK
         working-directory: artifacts/redspace-web/android
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
         run: ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK artifact
