@@ -1,6 +1,7 @@
 package com.redspace.calls;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.media.projection.MediaProjection;
@@ -28,6 +29,26 @@ public class RedspaceCallsPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
+        // Anti-repacotamento: cópia assinada com outra chave não abre.
+        if (!SignatureGuard.isOfficial(getContext())) {
+            final Activity activity = getActivity();
+            if (activity != null) {
+                activity.runOnUiThread(() -> {
+                    try {
+                        new AlertDialog.Builder(activity)
+                                .setTitle("Cópia não autorizada")
+                                .setMessage("Esta cópia do Redspace foi modificada e não é o app oficial. Baixe o Redspace original para continuar.")
+                                .setCancelable(false)
+                                .setPositiveButton("Fechar", (dialog, which) -> {
+                                    activity.finishAffinity();
+                                    System.exit(0);
+                                })
+                                .show();
+                    } catch (Exception ignored) {
+                    }
+                });
+            }
+        }
         try {
             CallForegroundTracker.register(getActivity().getApplication());
         } catch (Exception ignored) {
