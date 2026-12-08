@@ -1783,12 +1783,15 @@ async function processKuromiGroupCommand(
         if (!msg) { kuroSend("❌ Mensagem referenciada não encontrada."); return; }
         if (msg.type !== "image" && msg.type !== "video") { kuroSend("❌ Apenas imagens e vídeos podem virar stickers."); return; }
         const contentUrl: string = msg.content || "";
-        if (!contentUrl || !contentUrl.startsWith("/uploads/")) { kuroSend("❌ Mídia inválida."); return; }
+        const isLocalMedia = contentUrl.startsWith("/uploads/");
+        const isRemoteMedia = /^https:\/\//i.test(contentUrl);
+        if (!contentUrl || (!isLocalMedia && !isRemoteMedia)) { kuroSend("❌ Mídia inválida."); return; }
         const doSave = async () => {
           const ts = new Date().toISOString();
-          // For images: try local then GCS; store as base64 so sticker survives restarts/deploys
+          // For local images: try disk then GCS; store as base64 so sticker survives restarts/deploys.
+          // Remote (Cloudinary) URLs are already permanent — store the URL itself.
           let stickerUrl = contentUrl;
-          if (msg.type === "image") {
+          if (msg.type === "image" && isLocalMedia) {
             const b64 = await _readImageForSticker(contentUrl);
             if (b64) stickerUrl = b64;
           }
@@ -1802,7 +1805,7 @@ async function processKuromiGroupCommand(
             }
           );
         };
-        if (msg.type === "video") {
+        if (msg.type === "video" && isLocalMedia) {
           try {
             const absPath = path.join(PUBLIC_DIR, contentUrl.replace(/^\//, ""));
             const dur = await getVideoDurationFromFile(absPath);
@@ -3562,8 +3565,9 @@ io.on("connection", (socket: any) => {
 
   socket.on("delete_msg", (data: any) => {
     const { id, username } = data;
+    const un = String(username || "").toLowerCase().trim();
     db.get("SELECT * FROM messages WHERE id = ?", [id], (_err: any, row: any) => {
-      if (row && (row.s === username || row.r === username)) {
+      if (row && (String(row.s).toLowerCase() === un || String(row.r).toLowerCase() === un)) {
         db.run("DELETE FROM messages WHERE id = ?", [id], (err: any) => {
           if (!err) {
             if (onlineUsers.has(row.s)) onlineUsers.get(row.s)!.forEach((sid) => io.to(sid).emit("msg_deleted", id));
@@ -3735,10 +3739,11 @@ io.on("connection", (socket: any) => {
 
   socket.on("delete_group_msg", (data: any) => {
     const { id, group_id, username } = data;
+    const un = String(username || "").toLowerCase().trim();
     db.get(`SELECT * FROM group_messages WHERE id = ?`, [id], (_err: any, row: any) => {
-      if (row && row.group_id === group_id) {
-        db.get(`SELECT role FROM group_members WHERE group_id = ? AND username = ?`, [group_id, username], (_err2: any, member: any) => {
-          if (member && (row.sender === username || member.role === "admin")) {
+      if (row && String(row.group_id) === String(group_id)) {
+        db.get(`SELECT role FROM group_members WHERE group_id = ? AND username = ?`, [group_id, un], (_err2: any, member: any) => {
+          if (member && (String(row.sender).toLowerCase() === un || member.role === "admin")) {
             db.run(`DELETE FROM group_messages WHERE id = ?`, [id], (err: any) => {
               if (!err) {
                 db.all(`SELECT username FROM group_members WHERE group_id = ?`, [group_id], (_e: any, members: any[]) => {
@@ -3836,6 +3841,20 @@ io.on("connection", (socket: any) => {
     return Math.random().toString(36).substring(2, 7).toUpperCase();
   }
 
+  // Jogo da Memória: 8 pares (16 cartas, grade 4x4) embaralhados.
+  function memoryDeck(): { e: string; m: boolean; by: number | null }[] {
+    const emojis = ['🍎', '🚀', '🐶', '⚽', '🎸', '🌙', '🍕', '🦋'];
+    const deck = [...emojis, ...emojis].map((e) => ({ e, m: false, by: null as number | null }));
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    return deck;
+  }
+  function memoryInitState(players: string[]): any {
+    return { gameType: 'memory', players, cards: memoryDeck(), flipped: [], scores: [0, 0], currentTurn: 0, locked: false, winner: null, finished: false };
+  }
+
   function tttCheckWinner(board: string[]): string | null {
     const wins = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
     for (const [a,b,c] of wins) {
@@ -3872,7 +3891,7 @@ io.on("connection", (socket: any) => {
     const un = socket.username;
     if (!un) return;
     const { gameType, roomName } = data;
-    if (!['tictactoe', 'connect4', 'rps', 'quiz', 'battleship'].includes(gameType)) {
+    if (!['tictactoe', 'connect4', 'rps', 'quiz', 'battleship', 'memory'].includes(gameType)) {
       socket.emit("game_error", { msg: "Tipo de jogo inválido" }); return;
     }
     const code = gameCodeGen();
@@ -3887,6 +3906,8 @@ io.on("connection", (socket: any) => {
     } else if (gameType === 'quiz') {
       const shuffled = [...QUIZ_QUESTIONS].sort(() => Math.random() - .5).slice(0, 10);
       initState = { gameType, players: [un], scores: { [un]: 0 }, questions: shuffled, currentQ: 0, phase: 'lobby', answers: {}, finished: false };
+    } else if (gameType === 'memory') {
+      initState = memoryInitState([un]);
     } else {
       initState = { gameType, players: [un], phase: 'placement', boards: [{ ships: [], shots: [], ready: false, hitCells: [] }, { ships: [], shots: [], ready: false, hitCells: [] }], currentTurn: 0, winner: null, finished: false };
     }
@@ -3943,7 +3964,7 @@ io.on("connection", (socket: any) => {
             if (!state.players) state.players = [];
             if (!state.players.includes(un)) state.players.push(un);
             if (state.gameType === 'quiz') { if (!state.scores) state.scores = {}; state.scores[un] = 0; }
-            if (['tictactoe', 'connect4', 'rps', 'battleship'].includes(state.gameType) && state.players.length >= 2) {
+            if (['tictactoe', 'connect4', 'rps', 'battleship', 'memory'].includes(state.gameType) && state.players.length >= 2) {
               db.run(`UPDATE game_rooms SET status = 'playing', last_active = ? WHERE code = ?`, [now, roomCode], () => {});
             }
             _gameStates.set(roomCode, state);
@@ -4110,6 +4131,48 @@ io.on("connection", (socket: any) => {
       }
     }
 
+    else if (state.gameType === 'memory') {
+      const { cardIndex } = action;
+      if (state.finished || state.locked || state.players.length < 2 || state.currentTurn !== playerIndex) return;
+      const card = state.cards[cardIndex];
+      if (!card || card.m || state.flipped.includes(cardIndex) || state.flipped.length >= 2) return;
+      state.flipped.push(cardIndex);
+      if (state.flipped.length === 2) {
+        const [a, b] = state.flipped;
+        if (state.cards[a].e === state.cards[b].e) {
+          // Par encontrado: marca as cartas, pontua e mantém a vez.
+          state.cards[a].m = true; state.cards[a].by = playerIndex;
+          state.cards[b].m = true; state.cards[b].by = playerIndex;
+          state.scores[playerIndex]++;
+          state.flipped = [];
+          if (state.cards.every((c: any) => c.m)) {
+            state.finished = true;
+            state.winner = state.scores[0] > state.scores[1] ? state.players[0]
+              : state.scores[1] > state.scores[0] ? state.players[1] : 'draw';
+          }
+        } else {
+          // Não combinou: mostra as duas cartas, trava o tabuleiro e vira
+          // de volta após um instante, passando a vez.
+          state.locked = true;
+          _gameStates.set(roomCode, state);
+          db.run(`UPDATE game_rooms SET state = ?, last_active = ? WHERE code = ?`, [JSON.stringify(state), now, roomCode], () => {});
+          gameBroadcast(roomCode, "game_state", { code: roomCode, state });
+          const t = setTimeout(() => {
+            const cur = _gameStates.get(roomCode);
+            if (!cur || cur.gameType !== 'memory' || cur.finished) return;
+            cur.flipped = [];
+            cur.locked = false;
+            cur.currentTurn = 1 - cur.currentTurn;
+            _gameStates.set(roomCode, cur);
+            db.run(`UPDATE game_rooms SET state = ?, last_active = ? WHERE code = ?`, [JSON.stringify(cur), new Date().toISOString(), roomCode], () => {});
+            gameBroadcast(roomCode, "game_state", { code: roomCode, state: cur });
+          }, 1100);
+          _gameTimers.set(roomCode + '_memory', t);
+          return;
+        }
+      }
+    }
+
     _gameStates.set(roomCode, state);
     db.run(`UPDATE game_rooms SET state = ?, last_active = ? WHERE code = ?`, [JSON.stringify(state), now, roomCode], () => {});
     gameBroadcast(roomCode, "game_state", { code: roomCode, state });
@@ -4183,6 +4246,8 @@ io.on("connection", (socket: any) => {
         const shuffled = [...QUIZ_QUESTIONS].sort(() => Math.random() - .5).slice(0, 10);
         const scores: any = {}; players.forEach((p: string) => { scores[p] = 0; });
         newState = { gameType, players, scores, questions: shuffled, currentQ: 0, phase: 'lobby', answers: {}, finished: false };
+      } else if (gameType === 'memory') {
+        newState = memoryInitState(players);
       } else {
         newState = { gameType, players, phase: 'placement', boards: [{ ships: [], shots: [], ready: false }, { ships: [], shots: [], ready: false }], currentTurn: 0, winner: null, finished: false };
       }

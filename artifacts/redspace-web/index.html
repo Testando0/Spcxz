@@ -502,6 +502,14 @@ img[src=""]{display:none;}
 .g-bs-ship-btn{padding:10px 14px;border-radius:12px;background:var(--bg3);border:2px solid var(--border);color:var(--text);font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation;transition:border-color .15s,background .15s;}
 .g-bs-ship-btn.active{border-color:var(--red);background:rgba(var(--red-rgb),.1);color:var(--red);}
 .g-bs-ship-btn.placed{opacity:.5;cursor:default;}
+.g-mem-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%;max-width:340px;margin:0 auto;}
+.g-mem-card{aspect-ratio:3/4;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:36px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;transition:transform .18s,background .18s,border-color .18s,opacity .18s;border:2px solid var(--border);}
+.g-mem-card.down{background:linear-gradient(145deg,rgba(156,39,176,.35),rgba(74,20,140,.18));color:rgba(255,255,255,.55);font-size:24px;font-weight:900;}
+.g-mem-card.down:active{transform:scale(.93);}
+.g-mem-card.up{background:var(--bg2);border-color:rgba(255,255,255,.35);transform:scale(1.03);}
+.g-mem-card.matched{opacity:.55;cursor:default;}
+.g-mem-card.matched.mine{border-color:var(--red);background:rgba(var(--red-rgb),.1);}
+.g-mem-card.matched.theirs{border-color:rgba(255,255,255,.3);}
 /* Shared game UI */
 .g-status-bar{padding:12px 20px;background:var(--bg2);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-shrink:0;}
 .g-player-chip{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:14px;background:var(--bg3);border:2px solid transparent;transition:border-color .2s;}
@@ -4533,7 +4541,7 @@ function _cropPos(e){
 }
 
 function _cropHit(px,py){
-  const r=_cropRect,hs=20;
+  const r=_cropRect,hs=32;
   if(Math.hypot(px-r.x,py-r.y)<hs)return'tl';
   if(Math.hypot(px-(r.x+r.w),py-r.y)<hs)return'tr';
   if(Math.hypot(px-r.x,py-(r.y+r.h))<hs)return'bl';
@@ -4555,7 +4563,7 @@ function _cropHit(px,py){
     const type=_cropHit(pt.x,pt.y);
     if(!type)return;
     _cropDrag={type,sx:pt.x,sy:pt.y,..._cropRect};
-    document.getElementById('crop-canvas').setPointerCapture&&document.getElementById('crop-canvas').setPointerCapture(e.pointerId);
+    try{ document.getElementById('crop-canvas').setPointerCapture(e.pointerId); }catch(err){}
   }
   function pm(e){
     if(!_cropDrag)return;
@@ -4598,14 +4606,13 @@ function _cropHit(px,py){
   function pu(){_cropDrag=null;}
   window.addEventListener('DOMContentLoaded',()=>{
     const c=document.getElementById('crop-canvas');
+    if(!c)return;
+    // Só pointer events (o canvas tem touch-action:none). Misturar com
+    // touch events fazia o arraste ser processado duas vezes e travar.
     c.addEventListener('pointerdown',pd,{passive:false});
     c.addEventListener('pointermove',pm,{passive:false});
     c.addEventListener('pointerup',pu);
     c.addEventListener('pointercancel',pu);
-    // Touch fallback
-    c.addEventListener('touchstart',e=>{e.preventDefault();pd(e);},{passive:false});
-    c.addEventListener('touchmove',e=>{e.preventDefault();pm(e);},{passive:false});
-    c.addEventListener('touchend',pu,{passive:false});
   });
 })();
 
@@ -8184,6 +8191,7 @@ const GAME_DEFS=[
   {type:'rps',name:'Pedra Papel Tesoura',emoji:'✊',bigEmoji:'✊',desc:'Melhor de 5 rodadas — pura estratégia mental!',players:'2 jogadores',bg:'linear-gradient(135deg,rgba(94,53,177,.3),rgba(50,20,120,.12))'},
   {type:'quiz',name:'Quiz Relâmpago',emoji:'⚡',bigEmoji:'⚡',desc:'Responda rápido e marque mais pontos!',players:'2-8 jogadores',bg:'linear-gradient(135deg,rgba(244,180,0,.3),rgba(180,120,0,.12))'},
   {type:'battleship',name:'Batalha Naval',emoji:'🚢',bigEmoji:'🚢',desc:'Posicione navios e afunde a frota inimiga!',players:'2 jogadores',bg:'linear-gradient(135deg,rgba(0,137,123,.3),rgba(0,80,70,.12))'},
+  {type:'memory',name:'Jogo da Memória',emoji:'🧠',bigEmoji:'🧠',desc:'Encontre os pares de cartas antes do rival!',players:'2 jogadores',bg:'linear-gradient(135deg,rgba(156,39,176,.3),rgba(74,20,140,.12))'},
 ];
 
 function openGames(){
@@ -8315,6 +8323,7 @@ function renderGameRoom(state,pi){
     case'rps':renderRPS(state,pi);break;
     case'quiz':renderQuiz(state,pi);break;
     case'battleship':renderBattleship(state,pi);break;
+    case'memory':renderMemory(state,pi);break;
   }
 }
 
@@ -8790,6 +8799,57 @@ function sendGameInvite(toUser){
   document.getElementById('game-invite-modal').style.display='none';
   showToast('Convite enviado para @'+toUser+'! 🎮','success');
 }
+
+// ── JOGO DA MEMÓRIA ──────────────────────────────────────────────────────────
+
+function renderMemory(state,pi){
+  const body=document.getElementById('game-room-body');
+  const status=document.getElementById('game-room-status');
+  document.getElementById('game-room-scores').style.display='none';
+  status.style.display='flex';
+  const p0=state.players[0]||'?',p1=state.players[1]||'Aguardando...';
+  const waiting=state.players.length<2;
+  const myTurn=!state.finished&&!waiting&&state.currentTurn===pi&&!state.locked;
+  const scores=state.scores||[0,0];
+  if(state.finished){
+    status.innerHTML=state.winner==='draw'?`<div style="font-size:22px;">🤝</div><div style="font-weight:900;font-size:15px;">Empate! ${scores[0]} × ${scores[1]}</div>`:`<div style="font-size:22px;">🏆</div><div style="font-weight:900;font-size:15px;">${state.winner===state.players[pi]?'Você venceu! 🎉':'@'+state.winner+' venceu!'} ${scores[0]} × ${scores[1]}</div>`;
+  }else if(waiting){
+    status.innerHTML=`<div style="font-size:18px;">⏳</div><div style="font-size:14px;color:var(--text3);">Aguardando oponente entrar...</div>`;
+  }else{
+    status.innerHTML=myTurn?`<div style="font-size:18px;">🧠</div><div style="font-weight:800;font-size:14px;">Sua vez! Vire duas cartas.</div>`:`<div style="font-size:18px;">🧠</div><div style="font-size:14px;color:var(--text3);">Vez de @${state.currentTurn===0?p0:p1}...</div>`;
+  }
+  const flipped=state.flipped||[];
+  body.innerHTML=`
+    <div style="display:flex;gap:10px;width:100%;max-width:340px;">
+      <div class="g-player-chip ${state.currentTurn===0&&!state.finished&&!waiting?'active':''}" style="flex:1;justify-content:center;flex-direction:column;gap:2px;align-items:center;padding:10px 8px;">
+        <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;">${p0}${pi===0?' (você)':''}</div>
+        <div style="font-size:20px;font-weight:900;">${scores[0]} <span style="font-size:11px;color:var(--text3);font-weight:800;">pares</span></div>
+      </div>
+      <div style="display:flex;align-items:center;font-size:14px;font-weight:900;color:var(--text3);">VS</div>
+      <div class="g-player-chip ${state.currentTurn===1&&!state.finished&&!waiting?'active':''}" style="flex:1;justify-content:center;flex-direction:column;gap:2px;align-items:center;padding:10px 8px;">
+        <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;">${p1}${pi===1?' (você)':''}</div>
+        <div style="font-size:20px;font-weight:900;">${scores[1]} <span style="font-size:11px;color:var(--text3);font-weight:800;">pares</span></div>
+      </div>
+    </div>
+    <div class="g-mem-grid">
+      ${(state.cards||[]).map((card,i)=>{
+        const isUp=card.m||flipped.includes(i);
+        const canClick=myTurn&&!card.m&&!flipped.includes(i);
+        let cls='g-mem-card ';
+        if(card.m)cls+='matched '+(card.by===pi?'mine':'theirs');
+        else if(isUp)cls+='up';
+        else cls+='down';
+        return `<div class="${cls}" onclick="${canClick?'memoryFlip('+i+')':''}" style="${!canClick?'cursor:default;':''}">${isUp?card.e:'?'}</div>`;
+      }).join('')}
+    </div>
+    ${!state.finished&&waiting?`<div style="font-size:13px;color:var(--text3);text-align:center;padding:8px 0;">Convide alguém para começar a partida!</div>`:''}
+  `;
+  document.getElementById('game-invite-open-btn').style.display=waiting?'':'none';
+  document.getElementById('game-room-actions').innerHTML=state.finished
+    ?`<button class="g-action-btn" onclick="requestRematch()" style="flex:1;">🔄 Revanche</button><button class="g-action-btn secondary" onclick="leaveGameRoom()">Voltar</button>`
+    :`<button class="g-action-btn secondary" onclick="leaveGameRoom()">Voltar</button>`;
+}
+function memoryFlip(i){if(_gameCurrentCode)socket.emit('game_action',{roomCode:_gameCurrentCode,action:{cardIndex:i}});}
 
 function requestRematch(){
   if(_gameCurrentCode)socket.emit('game_rematch',{roomCode:_gameCurrentCode});
