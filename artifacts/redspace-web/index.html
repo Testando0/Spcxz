@@ -219,7 +219,7 @@ input,textarea{-webkit-user-select:text!important;user-select:text!important;}
 .modal-full{position:fixed;inset:0;z-index:1500;background:rgba(0,0,0,.72);backdrop-filter:blur(8px);display:none;flex-direction:column;}
 .hidden{display:none!important;}
 /* Crop modal */
-#crop-modal{position:fixed;inset:0;z-index:4500;background:#000;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:max(48px,calc(env(safe-area-inset-top,0px) + 16px)) 16px max(28px,calc(env(safe-area-inset-bottom,0px)+16px));}
+#crop-modal{position:fixed;inset:0;z-index:4500;background:#000;display:none;flex-direction:column;align-items:center;justify-content:space-between;padding:56px 16px 28px;padding-top:max(56px,env(safe-area-inset-top));}
 #crop-canvas{touch-action:none;cursor:crosshair;border-radius:8px;display:block;max-width:100%;}
 .crop-handle{position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.5);transform:translate(-50%,-50%);}
 /* Avatar fallback */
@@ -1508,7 +1508,7 @@ img[src=""]{display:none;}
 
 <!-- Create Story Modal -->
 <div id="create-story-modal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100vh;height:100dvh;z-index:4000;background:#000;flex-direction:column;overflow:hidden;">
-  <div style="flex:1;display:flex;flex-direction:column;padding:max(48px,calc(env(safe-area-inset-top,0px) + 16px)) 0 0;">
+  <div style="flex:1;display:flex;flex-direction:column;padding:56px 0 0;padding-top:max(56px,env(safe-area-inset-top));">
     <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 20px;">
       <button onclick="closeCreateStory()" style="background:none;border:none;color:#fff;font-size:24px;cursor:pointer;touch-action:manipulation;">✕</button>
       <p style="font-weight:800;font-size:16px;color:#fff;">Criar Status</p>
