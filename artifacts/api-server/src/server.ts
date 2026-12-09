@@ -922,9 +922,11 @@ let _usersCache: any[] = [];
 const getUsers = (): any[] => _usersCache;
 
 // Jogos e Cinema são exclusivos para VIPs (is_vip e não expirado).
+const _vipActive = (u: any): boolean =>
+  !!u?.is_vip && (!u.vip_expires_at || new Date(u.vip_expires_at).getTime() > Date.now());
 const _isVipUser = (username: string): boolean => {
   const u = _usersCache.find((x: any) => x.username === String(username || "").toLowerCase());
-  return !!u?.is_vip && (!u.vip_expires_at || new Date(u.vip_expires_at).getTime() > Date.now());
+  return _vipActive(u);
 };
 
 // Write user data to JSON registry (plain text, committed to git) so accounts
@@ -2858,8 +2860,6 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
     io.emit("user_verified_update", { username: rawArg, is_verified: false });
     setTimeout(() => _crisalidaSaveMsg(adminUser,
       `✅ @${rawArg} foi rebaixado e voltou a ser usuário comum.\nSem verificado, sem painel admin e sem acesso a mim.`), 600);
-    setTimeout(() => _crisalidaSaveMsg(rawArg,
-      `ℹ️ Seu acesso de admin da REDSPACE foi removido. Você voltou a ser usuário comum.`), 900);
 
   } else {
     const _help = adminUser === "redzin"
@@ -5227,8 +5227,7 @@ app.post("/messages/:id/viewed", (req: any, res: any) => {
     if (row.r !== username) return void res.status(403).json({ error: "Sem permissão" });
 
     // VIP receivers can open view-once media up to 3 times
-    const viewer = _usersCache.find((u: any) => u.username === username);
-    const isVip = !!(viewer?.is_vip);
+    const isVip = _isVipUser(username);
     const maxViews = isVip ? 3 : 1;
     const currentViewed = row.viewed || 0;
 
@@ -5286,6 +5285,7 @@ app.get("/user/:u", async (req, res) => {
   }
 
   const { password, ...safe } = user;
+  safe.is_vip = _vipActive(user);
   if (safe.is_ai) {
     safe.is_online = true;
   } else if (safe.freeze_last_seen) {
@@ -5312,7 +5312,7 @@ app.get("/users/search", async (req, res) => {
       safe.freeze_last_seen = !!r.freeze_last_seen;
       safe.is_ai = !!r.is_ai;
       safe.is_verified = !!r.is_verified;
-      safe.is_vip = !!r.is_vip;
+      safe.is_vip = _vipActive(r);
       safe.is_online = onlineUsers.has(r.username) && (onlineUsers.get(r.username)?.size || 0) > 0;
       return safe;
     }));
@@ -5924,7 +5924,7 @@ app.get("/friends/:username", (req, res) => {
         username: fn, display_name: u?.display_name || fn, avatar: u?.avatar || "",
         is_online: isUserOnline(fn), last_seen: u?.last_seen || null,
         is_ai: u?.is_ai || false, is_verified: u?.is_verified || false,
-        is_vip: u?.is_vip || false, vip_expires_at: u?.vip_expires_at || null,
+        is_vip: _vipActive(u), vip_expires_at: u?.vip_expires_at || null,
       };
     }));
   });
