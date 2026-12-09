@@ -4913,6 +4913,7 @@ function switchTab(tab){
   }
 }
 function toggleFabMenu(){
+  _applyVipFeatures();
   const m=document.getElementById('fab-menu');
   const o=document.getElementById('fab-overlay');
   const isOpen=m.style.display==='block';
@@ -8925,6 +8926,7 @@ window.onload=function(){
       fetch(`/user/${encodeURIComponent(savedMe)}`).then(r2=>r2.json()).then(u2=>{
         window._myIsVerified=!!u2.is_verified;
         window._myIsVip=!!u2.is_vip;
+        _applyVipFeatures();
         if(u2.is_verified){const fab=document.getElementById('fab-admin-item');if(fab)fab.style.display='flex';}
         buildSettings();
       }).catch(()=>{});
