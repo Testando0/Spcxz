@@ -2188,7 +2188,7 @@ async function _kuromiGeminiStream(
     const key = keys[(_googleKeyIdx + i) % keys.length];
     try {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-goog-api-key": key },
@@ -2196,37 +2196,19 @@ async function _kuromiGeminiStream(
           signal: AbortSignal.timeout(60000),
         },
       );
-      if (!res.ok || !res.body) {
+      if (!res.ok) {
         const text = await res.text().catch(() => "");
         lastError = new Error(`Gemini HTTP ${res.status}: ${text.slice(0, 200)}`);
         console.error(`[Kuromi Gemini] key ${(_googleKeyIdx + i) % keys.length + 1}/${keys.length} falhou (${res.status}), rotacionando`);
         continue;
       }
       _googleKeyIdx = (_googleKeyIdx + i + 1) % keys.length;
-      const reader = (res.body as any).getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
+      const data: any = await res.json().catch(() => ({}));
+      const parts = data?.candidates?.[0]?.content?.parts || [];
       let full = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() || "";
-        for (const line of lines) {
-          if (!line.startsWith("data:")) continue;
-          const json = line.slice(5).trim();
-          if (!json || json === "[DONE]") continue;
-          try {
-            const chunk = JSON.parse(json);
-            const parts = chunk?.candidates?.[0]?.content?.parts || [];
-            for (const part of parts) {
-              if (part?.thought) continue; // pensamento nunca aparece
-              if (typeof part?.text === "string") full += part.text;
-            }
-            if (onPartial && full) onPartial(stripMarkdown(full));
-          } catch {}
-        }
+      for (const part of parts) {
+        if (part?.thought) continue; // pensamento nunca aparece
+        if (typeof part?.text === "string") full += part.text;
       }
       const content = stripMarkdown(full.trim());
       return content || "Hmm, me deu um branco agora 😅 me chama de novo?";
@@ -2553,12 +2535,10 @@ async function sendKuromiGroupResponse(groupId: string, senderUsername: string, 
     `\n\nVocê está em um grupo da REDSPACE. Quem te mencionou foi @${senderUsername}. Seja breve e direto como num grupo de WhatsApp.`;
 
   try {
-    const stream = _kuromiGroupStreamMsg(groupId);
-    const reply = await _kuromiMistralCall(groupSystem, history, cleanMsg, 512, stream.onPartial);
+    const reply = await _kuromiMistralCall(groupSystem, history, cleanMsg, 512);
     history.push({ role: "assistant", content: reply });
     _kuromiGroupEmitTyping(groupId, false);
-    if (!(await stream.finish(reply)))
-      insertGroupMsg({ group_id: groupId, sender: "kuromi", content: reply, type: "text", caption: "" });
+    insertGroupMsg({ group_id: groupId, sender: "kuromi", content: reply, type: "text", caption: "" });
   } catch (e) {
     console.error("[Kuromi Group error]", e);
     _kuromiGroupEmitTyping(groupId, false);
@@ -2891,11 +2871,10 @@ async function sendKuromiDMResponse(toUsername: string, userMessage: string, ima
   if (history.length > 20) history.splice(0, history.length - 20);
 
   try {
-    const stream = _kuromiStreamMsg(toUsername);
-    const reply = await _kuromiMistralCall(_kuromiSystemPrompt(toUsername), history, userMessage, 1024, stream.onPartial);
+    const reply = await _kuromiMistralCall(_kuromiSystemPrompt(toUsername), history, userMessage, 1024);
     history.push({ role: "assistant", content: reply });
     _kuromiEmitTyping(toUsername, false);
-    if (!(await stream.finish(reply))) _kuromiSaveMsg(toUsername, reply);
+    _kuromiSaveMsg(toUsername, reply);
   } catch (e) {
     console.error("[Kuromi DM error]", e);
     _kuromiEmitTyping(toUsername, false);
