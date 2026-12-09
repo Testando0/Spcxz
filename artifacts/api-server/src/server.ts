@@ -2718,11 +2718,8 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
     if (!username) { _crisalidaSaveMsg(adminUser, "❌ Uso: /addvip @usuario/dias"); return; }
     const target = await _getUserByUsername(username);
     if (!target) { _crisalidaSaveMsg(adminUser, `❌ Usuário @${username} não encontrado.`); return; }
-    const expires = new Date(Date.now() + days * 86400000).toISOString();
-    target.is_vip = true;
-    target.vip_expires_at = expires;
-    db.run(`UPDATE users SET is_vip=1, vip_expires_at=? WHERE username=?`, [expires, username], () => {});
-    io.emit("user_vip_update", { username, is_vip: true, vip_expires_at: expires });
+    const expires = await _grantVipDays(username, days);
+    _kuromiSaveMsg(username, `💎 Você ganhou VIP por ${days} dia(s)!\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos e os stickers Diamond!`);
     setTimeout(() => _crisalidaSaveMsg(adminUser,
       `✅ @${username} agora é VIP por ${days} dia(s)!\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}`), 600);
 
