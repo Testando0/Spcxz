@@ -1792,6 +1792,14 @@ function _applyAdminFeatures(){
   const fab=document.getElementById('fab-admin-item');
   if(fab)fab.style.display=window._myIsVerified?'flex':'none';
 }
+function _vipTextHtml(d){
+  if(d&&d.text){
+    const esc=String(d.text).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    return '<div style="text-align:left;margin:14px 4px 4px;display:grid;gap:9px;font-size:14.5px;line-height:1.5;">'
+      +esc.split('|').map(l=>'<div>'+l.trim()+'</div>').join('')+'</div>';
+  }
+  return _VIP_BENEFITS;
+}
 const _VIP_BENEFITS='<div style="text-align:left;margin:14px 4px 4px;display:grid;gap:9px;font-size:14px;">'
  +'<div>🎬 <b>Cinema</b> — assista junto com amigos</div>'
  +'<div>🎮 <b>Jogos</b> — Forca, Matemática, Memória e mais</div>'
@@ -1813,11 +1821,11 @@ async function openVip(){
       body.innerHTML='<div style="font-size:17px;font-weight:800;color:#ffd93d;">👑 Você é VIP!</div>'
         +'<div style="margin-top:10px;font-size:15px;">Restam <b style="color:#00d4ff;font-size:20px;">'+daysLeft+' dia'+(daysLeft===1?'':'s')+'</b></div>'
         +'<div style="color:#999;font-size:13px;margin-top:4px;">Válido até '+exp.toLocaleDateString('pt-BR')+' às '+exp.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'</div>'
-        +_VIP_BENEFITS
+        +_vipTextHtml(d)
         +'<button onclick="buyVip(this)" style="margin-top:18px;width:100%;padding:14px;border:none;border-radius:16px;font-size:16px;font-weight:900;color:#1a1000;background:linear-gradient(90deg,#ffd93d,#ffb300);cursor:pointer;touch-action:manipulation;box-shadow:0 10px 26px rgba(255,179,0,.35);">Renovar por '+price+' / '+d.days+' dias</button>';
     }else{
-      body.innerHTML='<div style="color:#bbb;">Desbloqueie tudo que o Redspace tem de melhor:</div>'
-        +_VIP_BENEFITS
+      body.innerHTML=(d.text?'':'<div style="color:#bbb;">Desbloqueie tudo que o Redspace tem de melhor:</div>')
+        +_vipTextHtml(d)
         +'<div style="margin-top:16px;"><span style="font-size:34px;font-weight:900;color:#ffd93d;">'+price+'</span> <span style="color:#999;">/ '+d.days+' dias</span></div>'
         +(d.configured
           ?'<button onclick="buyVip(this)" style="margin-top:14px;width:100%;padding:15px;border:none;border-radius:16px;font-size:17px;font-weight:900;color:#fff;background:linear-gradient(90deg,#009ee3,#00b1ea);cursor:pointer;touch-action:manipulation;box-shadow:0 10px 26px rgba(0,158,227,.4);">💳 Comprar com Mercado Pago</button><div style="color:#888;font-size:12px;margin-top:10px;">Pix, cartão ou boleto · ativação automática</div>'

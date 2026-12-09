@@ -2452,8 +2452,8 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
     setTimeout(() => _crisalidaSaveMsg(adminUser,
       `✅ VIP removido de @${username}.`), 600);
 
-  } else if (cmd === "/addtoken" || cmd === "/addid" || cmd === "/valorvip") {
-    if (cmd !== "/valorvip" && adminUser !== "redzin") {
+  } else if (cmd === "/addtoken" || cmd === "/addid" || cmd === "/valorvip" || cmd === "/textovip") {
+    if (cmd !== "/valorvip" && cmd !== "/textovip" && adminUser !== "redzin") {
       _crisalidaSaveMsg(adminUser, "⛔ Só o redzin pode configurar o token e o ID do Mercado Pago.");
       return;
     }
@@ -2467,7 +2467,7 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
       if (!appId) { _crisalidaSaveMsg(adminUser, "❌ Uso: /addid SEU_APP_ID"); return; }
       await _cfgSet("mp_app_id", appId);
       setTimeout(() => _crisalidaSaveMsg(adminUser, `✅ ID da aplicação do Mercado Pago salvo: ${appId}`), 600);
-    } else {
+    } else if (cmd === "/valorvip") {
       const price = parseFloat(String(parts[1] || "").replace(",", "."));
       const days = parseInt(parts[2] || "") || null;
       if (!price || price <= 0) { _crisalidaSaveMsg(adminUser, "❌ Uso: /valorvip 9.90 (opcional: /valorvip 9.90 30 para 30 dias)"); return; }
@@ -2475,6 +2475,16 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
       if (days && days > 0) await _cfgSet("vip_days", String(days));
       const cfg = await _vipConfig();
       setTimeout(() => _crisalidaSaveMsg(adminUser, `💎 VIP atualizado: R$ ${cfg.price.toFixed(2).replace(".", ",")} por ${cfg.days} dias.`), 600);
+    } else if (cmd === "/textovip") {
+      const texto = cmdText.replace(/^\/textovip\s*/i, "").trim();
+      if (!texto) { _crisalidaSaveMsg(adminUser, "❌ Uso: /textovip Seu texto aqui\nUse | para quebrar linha. Exemplo:\n/textovip Desbloqueie tudo! | 🎬 Cinema | 🎮 Jogos\n/textovip padrao — volta ao texto original"); return; }
+      if (texto.toLowerCase() === "padrao" || texto.toLowerCase() === "padrão") {
+        await pool.query(`DELETE FROM app_config WHERE key='vip_text'`).catch(() => {});
+        setTimeout(() => _crisalidaSaveMsg(adminUser, "✅ Texto do VIP voltou ao padrão."), 600);
+      } else {
+        await _cfgSet("vip_text", texto.slice(0, 600));
+        setTimeout(() => _crisalidaSaveMsg(adminUser, `✅ Texto da tela VIP atualizado:\n\n${texto}`), 600);
+      }
     }
 
   } else if (cmd === "/banir") {
@@ -2570,8 +2580,8 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
 
   } else {
     const _help = adminUser === "redzin"
-      ? `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin\n/addtoken TOKEN — Access Token do Mercado Pago\n/addid ID — ID da aplicação do Mercado Pago\n/valorvip 9.90 30 — valor e dias do VIP`
-      : `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/valorvip 9.90 30 — valor e dias do VIP`;
+      ? `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin\n/addtoken TOKEN — Access Token do Mercado Pago\n/addid ID — ID da aplicação do Mercado Pago\n/valorvip 9.90 30 — valor e dias do VIP\n/textovip texto — texto da tela VIP`
+      : `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/valorvip 9.90 30 — valor e dias do VIP\n/textovip texto — texto da tela VIP`;
     _crisalidaSaveMsg(adminUser, _help);
   }
 }
@@ -2941,8 +2951,8 @@ io.on("connection", (socket: any) => {
               _executeCrisalidaCommand(sender, cmdText).catch(() => {});
             } else {
               const _helpMenu = sender === "redzin"
-                ? "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin\n/addtoken TOKEN — Access Token do Mercado Pago\n/addid ID — ID da aplicação do Mercado Pago\n/valorvip 9.90 30 — valor e dias do VIP"
-                : "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/valorvip 9.90 30 — valor e dias do VIP";
+                ? "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin\n/addtoken TOKEN — Access Token do Mercado Pago\n/addid ID — ID da aplicação do Mercado Pago\n/valorvip 9.90 30 — valor e dias do VIP\n/textovip texto — texto da tela VIP"
+                : "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/valorvip 9.90 30 — valor e dias do VIP\n/textovip texto — texto da tela VIP";
               setTimeout(() => _crisalidaSaveMsg(sender, _helpMenu), 600);
             }
           }
@@ -6154,7 +6164,8 @@ app.get("/api/vip/info", async (req: any, res: any) => {
   const u = username ? await _getUserByUsername(username) : null;
   const expires = u?.vip_expires_at || null;
   const isVip = !!(u?.is_vip && expires && new Date(expires).getTime() > Date.now());
-  res.json({ ok: true, is_vip: isVip, vip_expires_at: expires, price: cfg.price, days: cfg.days, configured: !!cfg.token });
+  const vipText = await _cfgGet("vip_text");
+  res.json({ ok: true, is_vip: isVip, vip_expires_at: expires, price: cfg.price, days: cfg.days, configured: !!cfg.token, text: vipText });
 });
 
 app.post("/api/vip/checkout", async (req: any, res: any) => {
