@@ -2244,20 +2244,41 @@ const _IMAGE_DAILY_LIMIT = 10;
 function _brDay(): string {
   return new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
 }
-async function _imageCountToday(username: string): Promise<number> {
+// Reserva uma vaga do limite diário de forma atômica (trava por usuário+dia):
+// pedidos simultâneos não furam o limite. Retorna o id da reserva, "full" se
+// já bateu o limite, ou "error" se o banco falhar (recusa, nunca libera).
+async function _imageReserve(username: string): Promise<number | "full" | "error"> {
+  const user = username.toLowerCase();
+  const day = _brDay();
+  const client = await pool.connect().catch(() => null);
+  if (!client) return "error";
   try {
-    const r = await pool.query(
+    await client.query("BEGIN");
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`img:${user}:${day}`]);
+    const r = await client.query(
       `SELECT COUNT(*)::int AS n FROM image_generations WHERE username=$1 AND day=$2`,
-      [username.toLowerCase(), _brDay()],
+      [user, day],
     );
-    return r.rows[0]?.n || 0;
-  } catch { return 0; }
+    if ((r.rows[0]?.n || 0) >= _IMAGE_DAILY_LIMIT) {
+      await client.query("ROLLBACK");
+      return "full";
+    }
+    const ins = await client.query(
+      `INSERT INTO image_generations (username, day) VALUES ($1,$2) RETURNING id`,
+      [user, day],
+    );
+    await client.query("COMMIT");
+    return ins.rows[0].id;
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("[Kuromi Flux] reserva falhou:", e instanceof Error ? e.message.slice(0, 140) : e);
+    return "error";
+  } finally {
+    client.release();
+  }
 }
-async function _imageRecord(username: string): Promise<void> {
-  await pool.query(
-    `INSERT INTO image_generations (username, day) VALUES ($1,$2)`,
-    [username.toLowerCase(), _brDay()],
-  ).catch(() => {});
+async function _imageRelease(id: number): Promise<void> {
+  await pool.query(`DELETE FROM image_generations WHERE id=$1`, [id]).catch(() => {});
 }
 
 async function _fluxGenerateImage(promptEn: string): Promise<string | null> {
@@ -2305,7 +2326,7 @@ async function _kuromiGeminiStream(
   history: Array<{role: string; content: any}>,
   maxTokens: number,
   onPartial?: (text: string) => void,
-  onImage?: (dataUrl: string) => void,
+  onImage?: (dataUrl: string) => Promise<boolean> | boolean,
   imageUser?: string,
 ): Promise<string> {
   const keys = _googleAiKeys();
@@ -2380,19 +2401,23 @@ async function _kuromiGeminiStream(
         for (const call of calls) {
           if (call.functionCall.name === "gerar_imagem") {
             const promptEn = String(call.functionCall.args?.prompt || "").trim();
-            const usedToday = imageUser ? await _imageCountToday(imageUser) : 0;
-            if (usedToday >= _IMAGE_DAILY_LIMIT) {
+            const reservation = imageUser ? await _imageReserve(imageUser) : "error";
+            if (reservation === "full") {
               responses.push({ functionResponse: { name: "gerar_imagem", response: { result: `Limite diário atingido: a pessoa já gerou ${_IMAGE_DAILY_LIMIT} imagens hoje. Avise na personagem, com carinho, que o limite renova amanhã.` } } });
               continue;
             }
-            console.log(`[Kuromi Flux] gerando (${usedToday + 1}/${_IMAGE_DAILY_LIMIT} hoje de ${imageUser}): ${promptEn.slice(0, 140)}`);
+            if (reservation === "error") {
+              responses.push({ functionResponse: { name: "gerar_imagem", response: { result: "Instabilidade temporária para gerar imagem. Avise na personagem e peça para tentar de novo em instantes." } } });
+              continue;
+            }
+            console.log(`[Kuromi Flux] gerando para ${imageUser}: ${promptEn.slice(0, 140)}`);
             const dataUrl = promptEn ? await _fluxGenerateImage(promptEn) : null;
-            if (dataUrl && imageUser) await _imageRecord(imageUser);
-            if (dataUrl && onImage) {
-              onImage(dataUrl);
+            const delivered = dataUrl && onImage ? await onImage(dataUrl).catch(() => false) : false;
+            if (delivered) {
               responses.push({ functionResponse: { name: "gerar_imagem", response: { result: "Imagem gerada e enviada ao usuário no chat. Comente brevemente na personagem, sem repetir o prompt." } } });
             } else {
-              responses.push({ functionResponse: { name: "gerar_imagem", response: { result: "Não foi possível gerar a imagem agora. Avise na personagem e peça para tentar de novo." } } });
+              await _imageRelease(reservation);
+              responses.push({ functionResponse: { name: "gerar_imagem", response: { result: "Não foi possível gerar a imagem agora e o limite da pessoa não foi gasto. Avise na personagem e peça para tentar de novo." } } });
             }
           } else {
             const query = String(call.functionCall.args?.query || "").trim();
@@ -2534,7 +2559,7 @@ async function _kuromiMistralCall(
   userMsg: string,
   maxTokens = 1024,
   onPartial?: (text: string) => void,
-  onImage?: (dataUrl: string) => void,
+  onImage?: (dataUrl: string) => Promise<boolean> | boolean,
   imageUser?: string,
 ): Promise<string> {
   let system = systemBase;
@@ -2842,7 +2867,7 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
     const target = await _getUserByUsername(username);
     if (!target) { _crisalidaSaveMsg(adminUser, `❌ Usuário @${username} não encontrado.`); return; }
     const expires = await _grantVipDays(username, days);
-    _kuromiSaveMsg(username, `💎 Você ganhou VIP por ${days} dia(s)!\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos e os stickers Diamond!`);
+    _kuromiSaveMsg(username, `💎 Você ganhou VIP por ${days} dia(s)!\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos, os stickers Diamond e gerar imagens comigo (10 por dia)!`);
     setTimeout(() => _crisalidaSaveMsg(adminUser,
       `✅ @${username} agora é VIP por ${days} dia(s)!\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}`), 600);
 
@@ -3082,7 +3107,9 @@ async function sendKuromiDMResponse(toUsername: string, userMessage: string, ima
   try {
     const reply = await _kuromiMistralCall(_kuromiSystemPrompt(toUsername), history, userMessage, 1024, undefined, async (dataUrl) => {
       const saved = await saveBase64File(dataUrl, "uploads", "kuromi_img");
-      if (saved) _kuromiSaveMediaMsg(toUsername, saved, "image");
+      if (!saved) return false;
+      _kuromiSaveMediaMsg(toUsername, saved, "image");
+      return true;
     }, toUsername);
     history.push({ role: "assistant", content: reply });
     _kuromiEmitTyping(toUsername, false);
@@ -6587,7 +6614,7 @@ app.post("/api/vip/checkout", async (req: any, res: any) => {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.token}` },
       body: JSON.stringify({
-        items: [{ id: "redspace-vip", title: `Redspace VIP — ${cfg.days} dias`, description: "Cinema, Jogos, stickers Diamond e /play da Kuromi", quantity: 1, currency_id: "BRL", unit_price: cfg.price }],
+        items: [{ id: "redspace-vip", title: `Redspace VIP — ${cfg.days} dias`, description: "Cinema, Jogos, stickers Diamond, /play e gerar imagens com a Kuromi (10/dia)", quantity: 1, currency_id: "BRL", unit_price: cfg.price }],
         external_reference: `vip:${username}:${cfg.days}`,
         notification_url: "https://redspace-api.onrender.com/api/mp/webhook",
         back_urls: { success: "https://redspace-api.onrender.com/api/vip/retorno", failure: "https://redspace-api.onrender.com/api/vip/retorno", pending: "https://redspace-api.onrender.com/api/vip/retorno" },
