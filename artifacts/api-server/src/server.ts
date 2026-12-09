@@ -6516,7 +6516,7 @@ app.post("/api/mp/webhook", async (req: any, res: any) => {
       [String(paymentId), username, pay.transaction_amount || null, pay.status]).catch(() => null);
     if (!ins || ins.rowCount === 0) return; // já processado
     const expires = await _grantVipDays(username, days);
-    _crisalidaSaveMsg(username, `💎 Pagamento aprovado! Você agora é VIP por ${days} dias.\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos e os stickers Diamond!`);
+    _kuromiSaveMsg(username, `💎 Pagamento aprovado! Você agora é VIP por ${days} dias.\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos e os stickers Diamond!`);
     console.log(`[mp] VIP ativado para ${username} (${days} dias, pagamento ${paymentId})`);
   } catch (e) { console.error("[mp] webhook error", e); }
 });

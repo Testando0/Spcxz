@@ -1788,6 +1788,26 @@ function _applyVipFeatures(){
     const gs=document.getElementById('games-screen');if(gs)gs.classList.remove('open');
   }
 }
+let _vipRefreshAt=0;
+async function _refreshVipStatus(){
+  if(!me)return;
+  const now=Date.now();
+  if(now-_vipRefreshAt<4000)return;
+  _vipRefreshAt=now;
+  try{
+    const r=await fetch('/api/vip/info?username='+encodeURIComponent(me));
+    const d=await r.json();
+    if(d&&typeof d.is_vip==='boolean'&&!!window._myIsVip!==d.is_vip){
+      window._myIsVip=d.is_vip;
+      _applyVipFeatures();
+      if(typeof buildSettings==='function')buildSettings();
+      if(d.is_vip)showToast('🎉 Você agora é VIP! Cinema, Jogos e stickers Diamond liberados 💎','success');
+    }else if(d){
+      window._myIsVip=!!d.is_vip;
+      _applyVipFeatures();
+    }
+  }catch(e){}
+}
 function _applyAdminFeatures(){
   const fab=document.getElementById('fab-admin-item');
   if(fab)fab.style.display=window._myIsVerified?'flex':'none';
@@ -1954,7 +1974,7 @@ function enter(u){
   autoRefreshTimer=setInterval(()=>{loadChats();loadStories();loadFriendRequests();if(activeChat&&!isGroupChat)refreshActiveUserStatus();},8000);
   document.addEventListener('visibilitychange',()=>{
     if(!document.hidden&&me){
-      loadChats();loadFriendRequests();
+      loadChats();loadFriendRequests();_refreshVipStatus();
       if(socket&&!socket.connected)socket.connect();
       if(socket&&socket.connected)socket.emit('app_foreground');
       if(socket&&activeChat){
@@ -2654,6 +2674,7 @@ function initSocket(){
 
   socket.on('connect',()=>{
     socket.emit('join',me);
+    _refreshVipStatus();
     // If the socket reconnected while the app is hidden (e.g. mobile OS woke
     // the browser briefly), tell the server we are still in the background so
     // it keeps sending push notifications for calls instead of treating us as
@@ -5074,6 +5095,7 @@ function switchTab(tab){
 function toggleFabMenu(){
   _applyVipFeatures();
   _applyAdminFeatures();
+  _refreshVipStatus();
   const m=document.getElementById('fab-menu');
   const o=document.getElementById('fab-overlay');
   const isOpen=m.style.display==='block';
