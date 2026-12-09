@@ -3922,9 +3922,9 @@ io.on("connection", (socket: any) => {
     return Math.random().toString(36).substring(2, 7).toUpperCase();
   }
 
-  // Jogo da Memória: 8 pares (16 cartas, grade 4x4) embaralhados.
+  // Jogo da Memória: 12 pares (24 cartas, grade 4x6) embaralhados.
   function memoryDeck(): { e: string; m: boolean; by: number | null }[] {
-    const emojis = ['🍎', '🚀', '🐶', '⚽', '🎸', '🌙', '🍕', '🦋'];
+    const emojis = ['🍎', '🚀', '🐶', '⚽', '🎸', '🌙', '🍕', '🦋', '🍓', '🎈', '🐢', '⭐'];
     const deck = [...emojis, ...emojis].map((e) => ({ e, m: false, by: null as number | null }));
     for (let i = deck.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -3934,6 +3934,136 @@ io.on("connection", (socket: any) => {
   }
   function memoryInitState(players: string[]): any {
     return { gameType: 'memory', players, cards: memoryDeck(), flipped: [], scores: [0, 0], currentTurn: 0, locked: false, winner: null, finished: false };
+  }
+
+  // Jogo da Forca: palavra sorteada pelo servidor (nunca enviada aos clientes
+  // antes do fim), turnos alternados no erro, acerto mantém a vez e pontua
+  // por letra revelada. 6 erros no total encerram a partida.
+  const HANGMAN_WORDS: { w: string; c: string }[] = [
+    { w: 'COMPUTADOR', c: 'Tecnologia' }, { w: 'CELULAR', c: 'Tecnologia' },
+    { w: 'INTERNET', c: 'Tecnologia' }, { w: 'TECLADO', c: 'Tecnologia' },
+    { w: 'ELEFANTE', c: 'Animal' }, { w: 'GIRAFA', c: 'Animal' },
+    { w: 'CACHORRO', c: 'Animal' }, { w: 'BORBOLETA', c: 'Animal' },
+    { w: 'TARTARUGA', c: 'Animal' }, { w: 'PINGUIM', c: 'Animal' },
+    { w: 'CHOCOLATE', c: 'Comida' }, { w: 'PIZZA', c: 'Comida' },
+    { w: 'MORANGO', c: 'Comida' }, { w: 'ABACAXI', c: 'Comida' },
+    { w: 'BRIGADEIRO', c: 'Comida' }, { w: 'FEIJOADA', c: 'Comida' },
+    { w: 'FUTEBOL', c: 'Esporte' }, { w: 'NATACAO', c: 'Esporte' },
+    { w: 'VOLEIBOL', c: 'Esporte' }, { w: 'SKATE', c: 'Esporte' },
+    { w: 'BRASIL', c: 'País' }, { w: 'PORTUGAL', c: 'País' },
+    { w: 'ARGENTINA', c: 'País' }, { w: 'JAPAO', c: 'País' },
+    { w: 'MONTANHA', c: 'Natureza' }, { w: 'CACHOEIRA', c: 'Natureza' },
+    { w: 'FLORESTA', c: 'Natureza' }, { w: 'OCEANO', c: 'Natureza' },
+    { w: 'BIBLIOTECA', c: 'Lugar' }, { w: 'HOSPITAL', c: 'Lugar' },
+    { w: 'AEROPORTO', c: 'Lugar' }, { w: 'ESCOLA', c: 'Lugar' },
+    { w: 'GUITARRA', c: 'Música' }, { w: 'BATERIA', c: 'Música' },
+    { w: 'PIANO', c: 'Música' }, { w: 'VIOLINO', c: 'Música' },
+    { w: 'FOGUETE', c: 'Transporte' }, { w: 'BICICLETA', c: 'Transporte' },
+    { w: 'HELICOPTERO', c: 'Transporte' }, { w: 'SUBMARINO', c: 'Transporte' },
+    { w: 'ARCOIRIS', c: 'Natureza' }, { w: 'ESTRELA', c: 'Natureza' },
+    { w: 'DIAMANTE', c: 'Objeto' }, { w: 'ESPELHO', c: 'Objeto' },
+    { w: 'RELOGIO', c: 'Objeto' }, { w: 'MOCHILA', c: 'Objeto' },
+  ];
+  function hangmanInitState(players: string[]): any {
+    const pick = HANGMAN_WORDS[Math.floor(Math.random() * HANGMAN_WORDS.length)];
+    return { gameType: 'hangman', players, word: pick.w, category: pick.c, guessed: [], wrong: [], scores: [0, 0], errors: 0, maxErrors: 6, currentTurn: 0, winner: null, finished: false };
+  }
+  function hangmanPattern(state: any): string {
+    return state.word.split('').map((ch: string) => state.guessed.includes(ch) || state.finished ? ch : '_').join('');
+  }
+
+  // Duelo de Matemática: 2 jogadores, 10 rodadas, 30s por rodada. Quem
+  // acertar primeiro pontua (base da dificuldade + bônus de velocidade).
+  // Errar trava o jogador na rodada. A resposta nunca vai ao cliente antes
+  // da revelação.
+  function _ri(min: number, max: number): number { return min + Math.floor(Math.random() * (max - min + 1)); }
+  function _pick<T>(arr: T[]): T { return arr[Math.floor(Math.random() * arr.length)]; }
+  function mathQuestion(diff: string): { text: string; answer: number } {
+    if (diff === 'facil') {
+      const op = _pick(['+', '-', '×', '÷']);
+      if (op === '+') { const a = _ri(3, 60), b = _ri(3, 60); return { text: `${a} + ${b}`, answer: a + b }; }
+      if (op === '-') { const a = _ri(10, 80), b = _ri(2, a - 1); return { text: `${a} − ${b}`, answer: a - b }; }
+      if (op === '×') { const a = _ri(2, 9), b = _ri(2, 9); return { text: `${a} × ${b}`, answer: a * b }; }
+      const b = _ri(2, 9), q = _ri(2, 12); return { text: `${b * q} ÷ ${b}`, answer: q };
+    }
+    if (diff === 'medio') {
+      const kind = _ri(1, 5);
+      if (kind === 1) { const a = _ri(5, 60), b = _ri(2, 12), c = _ri(2, 9); return { text: `${a} + ${b} × ${c}`, answer: a + b * c }; }
+      if (kind === 2) { const a = _ri(3, 15), b = _ri(3, 12), c = _ri(2, Math.min(40, a * b - 1)); return { text: `${a} × ${b} − ${c}`, answer: a * b - c }; }
+      if (kind === 3) { const a = _ri(4, 30), b = _ri(4, 30), c = _ri(2, 8); return { text: `(${a} + ${b}) × ${c}`, answer: (a + b) * c }; }
+      if (kind === 4) { const b = _ri(2, 12), q = _ri(3, 15), c = _ri(3, 50); return { text: `${b * q} ÷ ${b} + ${c}`, answer: q + c }; }
+      const a = _ri(12, 99), b = _ri(3, 9); return { text: `${a} × ${b}`, answer: a * b };
+    }
+    if (diff === 'dificil') {
+      const kind = _ri(1, 5);
+      if (kind === 1) { const a = _ri(11, 49), b = _ri(11, 29); return { text: `${a} × ${b}`, answer: a * b }; }
+      if (kind === 2) { const a = _ri(30, 90), b = _ri(5, 25), c = _ri(3, 12); return { text: `(${a} − ${b}) × ${c}`, answer: (a - b) * c }; }
+      if (kind === 3) { const a = _ri(3, 15), b = _ri(3, 12), c = _ri(3, 12), d = _ri(3, 12); return { text: `${a} × ${b} + ${c} × ${d}`, answer: a * b + c * d }; }
+      if (kind === 4) { const b = _ri(3, 9), q = _ri(25, 99); return { text: `${b * q} ÷ ${b}`, answer: q }; }
+      const a = _ri(11, 25), b = _ri(10, 99); return { text: `${a}² + ${b}`, answer: a * a + b };
+    }
+    // extremo
+    const kind = _ri(1, 6);
+    if (kind === 1) { const a = _ri(51, 99), b = _ri(21, 49); return { text: `${a} × ${b}`, answer: a * b }; }
+    if (kind === 2) { const a = _ri(25, 80), b = _ri(15, 60), c = _ri(20, 50), d = _ri(3, 15); return { text: `(${a} + ${b}) × (${c} − ${d})`, answer: (a + b) * (c - d) }; }
+    if (kind === 3) { const r = _ri(12, 50), b = _ri(30, 300); return { text: `√${r * r} + ${b}`, answer: r + b }; }
+    if (kind === 4) { const e = _ri(5, 10), b = _ri(10, 200); return { text: `2^${e} + ${b}`, answer: Math.pow(2, e) + b }; }
+    if (kind === 5) { const pct = _pick([10, 20, 25, 40, 50, 75]), base = _ri(2, 40) * 20; return { text: `${pct}% de ${base}`, answer: base * pct / 100 }; }
+    const b = _ri(11, 29), q = _ri(21, 60), c = _ri(15, 90);
+    return { text: `${b * q} ÷ ${b} + ${c} × 3`, answer: q + c * 3 };
+  }
+  function mathInitState(players: string[]): any {
+    return { gameType: 'math', players, phase: 'lobby', difficulty: null, round: 0, totalRounds: 10, scores: [0, 0], question: null, locked: [false, false], lastResult: null, questionStartAt: 0, winner: null, finished: false };
+  }
+  // Estado seguro para enviar aos clientes: sem a palavra da forca e sem a
+  // resposta da conta antes da hora.
+  function _maskGameState(state: any): any {
+    if (!state) return state;
+    if (state.gameType === 'hangman') return { ...state, word: hangmanPattern(state) };
+    if (state.gameType === 'math' && state.question && state.phase === 'question') {
+      return { ...state, question: { text: state.question.text, answer: null } };
+    }
+    return state;
+  }
+  function _gameSaveBroadcast(roomCode: string, state: any) {
+    _gameStates.set(roomCode, state);
+    db.run(`UPDATE game_rooms SET state = ?, last_active = ? WHERE code = ?`, [JSON.stringify(state), new Date().toISOString(), roomCode], () => {});
+    gameBroadcast(roomCode, "game_state", { code: roomCode, state: _maskGameState(state) });
+  }
+  function _mathReveal(roomCode: string, state: any, result: any) {
+    const t = _gameTimers.get(roomCode + '_math');
+    if (t) { clearTimeout(t); _gameTimers.delete(roomCode + '_math'); }
+    state.phase = 'reveal';
+    state.lastResult = result;
+    _gameSaveBroadcast(roomCode, state);
+    const nt = setTimeout(() => {
+      const cur = _gameStates.get(roomCode);
+      if (!cur || cur.gameType !== 'math' || cur.finished) return;
+      if (cur.round >= cur.totalRounds) {
+        cur.phase = 'finished'; cur.finished = true;
+        cur.winner = cur.scores[0] > cur.scores[1] ? cur.players[0]
+          : cur.scores[1] > cur.scores[0] ? cur.players[1] : 'draw';
+        _gameSaveBroadcast(roomCode, cur);
+      } else {
+        _mathStartRound(roomCode, cur);
+      }
+    }, 3000);
+    _gameTimers.set(roomCode + '_math_next', nt);
+  }
+  function _mathStartRound(roomCode: string, state: any) {
+    state.round++;
+    state.question = mathQuestion(state.difficulty || 'facil');
+    state.locked = [false, false];
+    state.lastResult = null;
+    state.phase = 'question';
+    state.questionStartAt = Date.now();
+    _gameSaveBroadcast(roomCode, state);
+    const t = setTimeout(() => {
+      const cur = _gameStates.get(roomCode);
+      if (!cur || cur.gameType !== 'math' || cur.phase !== 'question') return;
+      _mathReveal(roomCode, cur, { scorer: null, points: 0, timeout: true });
+    }, 30000);
+    _gameTimers.set(roomCode + '_math', t);
   }
 
   function tttCheckWinner(board: string[]): string | null {
@@ -3973,7 +4103,7 @@ io.on("connection", (socket: any) => {
     if (!un) return;
     if (!_isVipUser(un)) { socket.emit("game_error", { msg: "Os Jogos são exclusivos para VIPs 💎" }); return; }
     const { gameType, roomName } = data;
-    if (!['tictactoe', 'connect4', 'rps', 'quiz', 'battleship', 'memory'].includes(gameType)) {
+    if (!['tictactoe', 'connect4', 'rps', 'quiz', 'battleship', 'memory', 'hangman', 'math'].includes(gameType)) {
       socket.emit("game_error", { msg: "Tipo de jogo inválido" }); return;
     }
     const code = gameCodeGen();
@@ -3990,6 +4120,10 @@ io.on("connection", (socket: any) => {
       initState = { gameType, players: [un], scores: { [un]: 0 }, questions: shuffled, currentQ: 0, phase: 'lobby', answers: {}, finished: false };
     } else if (gameType === 'memory') {
       initState = memoryInitState([un]);
+    } else if (gameType === 'hangman') {
+      initState = hangmanInitState([un]);
+    } else if (gameType === 'math') {
+      initState = mathInitState([un]);
     } else {
       initState = { gameType, players: [un], phase: 'placement', boards: [{ ships: [], shots: [], ready: false, hitCells: [] }, { ships: [], shots: [], ready: false, hitCells: [] }], currentTurn: 0, winner: null, finished: false };
     }
@@ -4000,7 +4134,7 @@ io.on("connection", (socket: any) => {
         db.run(`INSERT OR IGNORE INTO game_members (room_code, username, player_index, joined_at) VALUES (?, ?, 0, ?)`,
           [code, un, now], () => {
             _gameStates.set(code, initState);
-            socket.emit("game_joined", { code, state: initState, roomName: roomName || gameType, playerIndex: 0 });
+            socket.emit("game_joined", { code, state: _maskGameState(initState), roomName: roomName || gameType, playerIndex: 0 });
           });
       });
   });
@@ -4036,7 +4170,7 @@ io.on("connection", (socket: any) => {
         const existing = members && members.find((m: any) => m.username === un);
         if (existing) {
           const state = _gameStates.get(roomCode) || JSON.parse(room.state || '{}');
-          socketInst.emit("game_joined", { code: roomCode, state, roomName: room.room_name, playerIndex: existing.player_index });
+          socketInst.emit("game_joined", { code: roomCode, state: _maskGameState(state), roomName: room.room_name, playerIndex: existing.player_index });
           return;
         }
         const playerIndex = members ? members.length : 0;
@@ -4046,12 +4180,12 @@ io.on("connection", (socket: any) => {
             if (!state.players) state.players = [];
             if (!state.players.includes(un)) state.players.push(un);
             if (state.gameType === 'quiz') { if (!state.scores) state.scores = {}; state.scores[un] = 0; }
-            if (['tictactoe', 'connect4', 'rps', 'battleship', 'memory'].includes(state.gameType) && state.players.length >= 2) {
+            if (['tictactoe', 'connect4', 'rps', 'battleship', 'memory', 'hangman', 'math'].includes(state.gameType) && state.players.length >= 2) {
               db.run(`UPDATE game_rooms SET status = 'playing', last_active = ? WHERE code = ?`, [now, roomCode], () => {});
             }
             _gameStates.set(roomCode, state);
-            socketInst.emit("game_joined", { code: roomCode, state, roomName: room.room_name, playerIndex });
-            gameBroadcast(roomCode, "game_state", { code: roomCode, state });
+            socketInst.emit("game_joined", { code: roomCode, state: _maskGameState(state), roomName: room.room_name, playerIndex });
+            gameBroadcast(roomCode, "game_state", { code: roomCode, state: _maskGameState(state) });
           });
       });
     });
@@ -4256,6 +4390,66 @@ io.on("connection", (socket: any) => {
       }
     }
 
+
+    else if (state.gameType === 'hangman') {
+      const letter = String(action.letter || '').toUpperCase();
+      if (state.finished || state.players.length < 2 || state.currentTurn !== playerIndex) return;
+      if (!/^[A-Z]$/.test(letter)) return;
+      if (state.guessed.includes(letter) || state.wrong.includes(letter)) return;
+      const occurrences = state.word.split('').filter((ch: string) => ch === letter).length;
+      if (occurrences > 0) {
+        state.guessed.push(letter);
+        state.scores[playerIndex] += occurrences;
+        const complete = state.word.split('').every((ch: string) => state.guessed.includes(ch));
+        if (complete) { state.finished = true; state.winner = un; }
+      } else {
+        state.wrong.push(letter);
+        state.errors++;
+        if (state.errors >= state.maxErrors) {
+          state.finished = true;
+          state.winner = state.scores[0] > state.scores[1] ? state.players[0]
+            : state.scores[1] > state.scores[0] ? state.players[1] : 'draw';
+        } else {
+          state.currentTurn = 1 - state.currentTurn;
+        }
+      }
+      _gameSaveBroadcast(roomCode, state);
+      return;
+    }
+
+    else if (state.gameType === 'math') {
+      if (action.difficulty) {
+        if (state.phase !== 'lobby' || state.players[0] !== un) return;
+        if (state.players.length < 2) { socket.emit("game_error", { msg: "Precisa de 2 jogadores" }); return; }
+        if (!['facil', 'medio', 'dificil', 'extremo'].includes(action.difficulty)) return;
+        state.difficulty = action.difficulty;
+        state.scores = [0, 0];
+        state.round = 0;
+        _mathStartRound(roomCode, state);
+        return;
+      }
+      if (state.phase !== 'question' || !state.question) return;
+      if (state.locked[playerIndex]) return;
+      const ans = Number(action.answer);
+      if (!Number.isFinite(ans)) return;
+      if (ans === state.question.answer) {
+        const base = { facil: 10, medio: 20, dificil: 30, extremo: 50 }[state.difficulty as string] || 10;
+        const elapsed = Date.now() - (state.questionStartAt || Date.now());
+        const bonus = Math.max(0, Math.round((30000 - elapsed) / 3000));
+        const points = base + bonus;
+        state.scores[playerIndex] += points;
+        _mathReveal(roomCode, state, { scorer: playerIndex, points, timeout: false });
+      } else {
+        state.locked[playerIndex] = true;
+        if (state.locked[0] && state.locked[1]) {
+          _mathReveal(roomCode, state, { scorer: null, points: 0, timeout: false });
+        } else {
+          _gameSaveBroadcast(roomCode, state);
+        }
+      }
+      return;
+    }
+
     _gameStates.set(roomCode, state);
     db.run(`UPDATE game_rooms SET state = ?, last_active = ? WHERE code = ?`, [JSON.stringify(state), now, roomCode], () => {});
     gameBroadcast(roomCode, "game_state", { code: roomCode, state });
@@ -4331,13 +4525,17 @@ io.on("connection", (socket: any) => {
         newState = { gameType, players, scores, questions: shuffled, currentQ: 0, phase: 'lobby', answers: {}, finished: false };
       } else if (gameType === 'memory') {
         newState = memoryInitState(players);
+      } else if (gameType === 'hangman') {
+        newState = hangmanInitState(players);
+      } else if (gameType === 'math') {
+        newState = mathInitState(players);
       } else {
         newState = { gameType, players, phase: 'placement', boards: [{ ships: [], shots: [], ready: false }, { ships: [], shots: [], ready: false }], currentTurn: 0, winner: null, finished: false };
       }
       const now = new Date().toISOString();
       _gameStates.set(roomCode, newState);
       db.run(`UPDATE game_rooms SET state = ?, status = 'playing', last_active = ? WHERE code = ?`, [JSON.stringify(newState), now, roomCode], () => {});
-      gameBroadcast(roomCode, "game_state", { code: roomCode, state: newState });
+      gameBroadcast(roomCode, "game_state", { code: roomCode, state: _maskGameState(newState) });
     });
   });
 

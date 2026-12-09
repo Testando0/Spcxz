@@ -502,8 +502,8 @@ img[src=""]{display:none;}
 .g-bs-ship-btn{padding:10px 14px;border-radius:12px;background:var(--bg3);border:2px solid var(--border);color:var(--text);font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation;transition:border-color .15s,background .15s;}
 .g-bs-ship-btn.active{border-color:var(--red);background:rgba(var(--red-rgb),.1);color:var(--red);}
 .g-bs-ship-btn.placed{opacity:.5;cursor:default;}
-.g-mem-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%;max-width:340px;margin:0 auto;}
-.g-mem-card{aspect-ratio:3/4;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:36px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;transition:transform .18s,background .18s,border-color .18s,opacity .18s;border:2px solid var(--border);}
+.g-mem-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;max-width:340px;margin:0 auto;}
+.g-mem-card{aspect-ratio:3/4;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:29px;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;transition:transform .18s,background .18s,border-color .18s,opacity .18s;border:2px solid var(--border);}
 .g-mem-card.down{background:linear-gradient(145deg,rgba(156,39,176,.35),rgba(74,20,140,.18));color:rgba(255,255,255,.55);font-size:24px;font-weight:900;}
 .g-mem-card.down:active{transform:scale(.93);}
 .g-mem-card.up{background:var(--bg2);border-color:rgba(255,255,255,.35);transform:scale(1.03);}
@@ -2534,6 +2534,7 @@ function initSocket(){
   });
 
   socket.on('new_msg',data=>{
+    if(data.s===me)_dropPendingMsg(data.c);
     if(activeChat&&!isGroupChat){
       if((data.s===activeChat&&data.r===me)||(data.r===activeChat&&data.s===me)){
         if(!document.getElementById('msg-'+data.id))addMsg(data);
@@ -2547,6 +2548,7 @@ function initSocket(){
   });
 
   socket.on('new_group_msg',data=>{
+    if(data.sender===me)_dropPendingMsg(data.content);
     if(data.group_id===currentGroupId){
       if(!document.getElementById('msg-'+data.id))addGroupMsg(data);
       // Mark as read immediately since we're viewing this group
@@ -4335,6 +4337,16 @@ function onChatInput(el){
   }
 }
 
+// Envio instantâneo: a bolha aparece na hora e é trocada pela confirmada
+// quando o servidor responde (sem duplicar).
+let _pendingMsgs=[];
+function _dropPendingMsg(text){
+  const i=_pendingMsgs.findIndex(m=>m.text===text);
+  if(i===-1)return;
+  const el=document.getElementById('msg-'+_pendingMsgs[i].tmpId);
+  if(el)el.remove();
+  _pendingMsgs.splice(i,1);
+}
 async function sendMsg(){
   _emitStopTyping();
   _hideMentionDropdown();
@@ -4344,7 +4356,10 @@ async function sendMsg(){
   inp.value='';inp.style.height='auto';onChatInput(inp);
   const rc=replyCtx?{...replyCtx}:null;
   clearReply();
+  const _tmpId='tmp'+Date.now()+'_'+Math.random().toString(36).slice(2,7);
+  _pendingMsgs.push({tmpId:_tmpId,text});
   if(isGroupChat){
+    addGroupMsg({id:_tmpId,group_id:currentGroupId,sender:me,content:text,type:'text',time:Date.now(),reply_context:rc?{id:rc.id,name:rc.name,text:rc.text}:null});
     // Bug 1 fix: pass reply_context object AND reply_to id for group messages
     socket.emit('send_group_msg',{
       group_id:currentGroupId,sender:me,content:text,type:'text',
@@ -4352,6 +4367,7 @@ async function sendMsg(){
       reply_context:rc?{id:rc.id,name:rc.name,text:rc.text}:null
     });
   }else{
+    addMsg({id:_tmpId,s:me,r:activeChat,c:text,type:'text',time:Date.now(),reply_context:rc});
     socket.emit('send_msg',{s:me,r:activeChat,c:text,type:'text',reply_context:rc});
   }
 }
@@ -8211,7 +8227,9 @@ const GAME_DEFS=[
   {type:'rps',name:'Pedra Papel Tesoura',emoji:'✊',bigEmoji:'✊',desc:'Melhor de 5 rodadas — pura estratégia mental!',players:'2 jogadores',bg:'linear-gradient(135deg,rgba(94,53,177,.3),rgba(50,20,120,.12))'},
   {type:'quiz',name:'Quiz Relâmpago',emoji:'⚡',bigEmoji:'⚡',desc:'Responda rápido e marque mais pontos!',players:'2-8 jogadores',bg:'linear-gradient(135deg,rgba(244,180,0,.3),rgba(180,120,0,.12))'},
   {type:'battleship',name:'Batalha Naval',emoji:'🚢',bigEmoji:'🚢',desc:'Posicione navios e afunde a frota inimiga!',players:'2 jogadores',bg:'linear-gradient(135deg,rgba(0,137,123,.3),rgba(0,80,70,.12))'},
-  {type:'memory',name:'Jogo da Memória',emoji:'🧠',bigEmoji:'🧠',desc:'Encontre os pares de cartas antes do rival!',players:'2 jogadores',bg:'linear-gradient(135deg,rgba(156,39,176,.3),rgba(74,20,140,.12))'},
+  {type:'memory',name:'Jogo da Memória',emoji:'🧠',bigEmoji:'🧠',desc:'24 cartas! Encontre os pares antes do rival!',players:'2 jogadores',bg:'linear-gradient(135deg,rgba(156,39,176,.3),rgba(74,20,140,.12))'},
+  {type:'hangman',name:'Jogo da Forca',emoji:'🪢',bigEmoji:'🪢',desc:'Descubra a palavra letra por letra antes de enforcar!',players:'2 jogadores',bg:'linear-gradient(135deg,rgba(255,112,67,.3),rgba(191,54,12,.12))'},
+  {type:'math',name:'Duelo de Matemática',emoji:'🧮',bigEmoji:'🧮',desc:'30s por rodada: quem responder primeiro ganha pontos!',players:'2 jogadores',bg:'linear-gradient(135deg,rgba(38,198,218,.3),rgba(0,96,100,.12))'},
 ];
 
 function openGames(){
@@ -8345,6 +8363,8 @@ function renderGameRoom(state,pi){
     case'quiz':renderQuiz(state,pi);break;
     case'battleship':renderBattleship(state,pi);break;
     case'memory':renderMemory(state,pi);break;
+    case'hangman':renderHangman(state,pi);break;
+    case'math':renderMath(state,pi);break;
   }
 }
 
@@ -8871,6 +8891,192 @@ function renderMemory(state,pi){
     :`<button class="g-action-btn secondary" onclick="leaveGameRoom()">Voltar</button>`;
 }
 function memoryFlip(i){if(_gameCurrentCode)socket.emit('game_action',{roomCode:_gameCurrentCode,action:{cardIndex:i}});}
+
+
+// ── JOGO DA FORCA ────────────────────────────────────────────────────────────
+
+function _hangmanSvg(errors){
+  const parts=[
+    '<circle cx="150" cy="62" r="20" fill="none" stroke="var(--red)" stroke-width="5"/>',
+    '<line x1="150" y1="82" x2="150" y2="130" stroke="var(--red)" stroke-width="5" stroke-linecap="round"/>',
+    '<line x1="150" y1="95" x2="122" y2="115" stroke="var(--red)" stroke-width="5" stroke-linecap="round"/>',
+    '<line x1="150" y1="95" x2="178" y2="115" stroke="var(--red)" stroke-width="5" stroke-linecap="round"/>',
+    '<line x1="150" y1="130" x2="126" y2="162" stroke="var(--red)" stroke-width="5" stroke-linecap="round"/>',
+    '<line x1="150" y1="130" x2="174" y2="162" stroke="var(--red)" stroke-width="5" stroke-linecap="round"/>',
+  ];
+  return `<svg viewBox="0 0 200 180" style="width:190px;max-width:60vw;">
+    <line x1="25" y1="170" x2="105" y2="170" stroke="var(--text3)" stroke-width="6" stroke-linecap="round"/>
+    <line x1="55" y1="170" x2="55" y2="15" stroke="var(--text3)" stroke-width="6" stroke-linecap="round"/>
+    <line x1="55" y1="15" x2="150" y2="15" stroke="var(--text3)" stroke-width="6" stroke-linecap="round"/>
+    <line x1="150" y1="15" x2="150" y2="42" stroke="var(--text3)" stroke-width="4" stroke-linecap="round"/>
+    ${parts.slice(0,errors).join('')}
+  </svg>`;
+}
+
+function renderHangman(state,pi){
+  const body=document.getElementById('game-room-body');
+  const status=document.getElementById('game-room-status');
+  document.getElementById('game-room-scores').style.display='none';
+  status.style.display='flex';
+  const p0=state.players[0]||'?',p1=state.players[1]||'Aguardando...';
+  const waiting=state.players.length<2;
+  const myTurn=!state.finished&&!waiting&&state.currentTurn===pi;
+  const scores=state.scores||[0,0];
+  if(state.finished){
+    status.innerHTML=state.winner==='draw'?`<div style="font-size:22px;">🤝</div><div style="font-weight:900;font-size:15px;">Empate! A palavra era ${state.word}</div>`:`<div style="font-size:22px;">🏆</div><div style="font-weight:900;font-size:15px;">${state.winner===state.players[pi]?'Você venceu! 🎉':'@'+state.winner+' venceu!'} A palavra era ${state.word}</div>`;
+  }else if(waiting){
+    status.innerHTML=`<div style="font-size:18px;">⏳</div><div style="font-size:14px;color:var(--text3);">Aguardando oponente entrar...</div>`;
+  }else{
+    status.innerHTML=myTurn?`<div style="font-size:18px;">🪢</div><div style="font-weight:800;font-size:14px;">Sua vez! Escolha uma letra.</div>`:`<div style="font-size:18px;">🪢</div><div style="font-size:14px;color:var(--text3);">Vez de @${state.currentTurn===0?p0:p1}...</div>`;
+  }
+  const letters='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  body.innerHTML=`
+    <div style="display:flex;gap:10px;width:100%;max-width:340px;">
+      <div class="g-player-chip ${state.currentTurn===0&&!state.finished&&!waiting?'active':''}" style="flex:1;justify-content:center;flex-direction:column;gap:2px;align-items:center;padding:10px 8px;">
+        <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;">${p0}${pi===0?' (você)':''}</div>
+        <div style="font-size:20px;font-weight:900;">${scores[0]} <span style="font-size:11px;color:var(--text3);font-weight:800;">letras</span></div>
+      </div>
+      <div style="display:flex;align-items:center;font-size:14px;font-weight:900;color:var(--text3);">VS</div>
+      <div class="g-player-chip ${state.currentTurn===1&&!state.finished&&!waiting?'active':''}" style="flex:1;justify-content:center;flex-direction:column;gap:2px;align-items:center;padding:10px 8px;">
+        <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;">${p1}${pi===1?' (você)':''}</div>
+        <div style="font-size:20px;font-weight:900;">${scores[1]} <span style="font-size:11px;color:var(--text3);font-weight:800;">letras</span></div>
+      </div>
+    </div>
+    <div style="text-align:center;">${_hangmanSvg(state.errors||0)}</div>
+    <div style="font-size:12px;font-weight:800;color:var(--text3);letter-spacing:1px;">DICA: ${escHtml(state.category||'').toUpperCase()} · ERROS ${state.errors||0}/${state.maxErrors||6}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:360px;">
+      ${(state.word||'').split('').map(ch=>`<div style="width:30px;height:40px;border-bottom:4px solid var(--red);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;">${ch==='_'?'':ch}</div>`).join('')}
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:7px;width:100%;max-width:360px;">
+      ${letters.map(l=>{
+        const right=(state.guessed||[]).includes(l);
+        const wrong=(state.wrong||[]).includes(l);
+        const used=right||wrong;
+        const can=myTurn&&!used;
+        const bg=right?'linear-gradient(135deg,#2e7d32,#1b5e20)':wrong?'rgba(229,57,53,.25)':'var(--bg3)';
+        const col=right?'#fff':wrong?'rgba(255,255,255,.35)':'var(--text)';
+        return `<button onclick="${can?"hangmanGuess('"+l+"')":''}" ${can?'':'disabled'} style="padding:11px 0;border-radius:11px;border:1px solid var(--border);background:${bg};color:${col};font-size:15px;font-weight:900;cursor:${can?'pointer':'default'};touch-action:manipulation;">${l}</button>`;
+      }).join('')}
+    </div>
+    ${!state.finished&&waiting?`<div style="font-size:13px;color:var(--text3);text-align:center;padding:8px 0;">Convide alguém para começar a partida!</div>`:''}
+  `;
+  document.getElementById('game-invite-open-btn').style.display=waiting?'':'none';
+  document.getElementById('game-room-actions').innerHTML=state.finished
+    ?`<button class="g-action-btn" onclick="requestRematch()" style="flex:1;">🔄 Revanche</button><button class="g-action-btn secondary" onclick="leaveGameRoom()">Voltar</button>`
+    :`<button class="g-action-btn secondary" onclick="leaveGameRoom()">Voltar</button>`;
+}
+function hangmanGuess(l){if(_gameCurrentCode)socket.emit('game_action',{roomCode:_gameCurrentCode,action:{letter:l}});}
+
+// ── DUELO DE MATEMÁTICA ──────────────────────────────────────────────────────
+
+let _mathTimer=null,_mathInput='';
+const MATH_DIFFS=[
+  {id:'facil',name:'Fácil',desc:'Contas básicas',emoji:'🟢',pts:'10 pts'},
+  {id:'medio',name:'Médio',desc:'Operações combinadas',emoji:'🟡',pts:'20 pts'},
+  {id:'dificil',name:'Difícil',desc:'Cálculos avançados',emoji:'🟠',pts:'30 pts'},
+  {id:'extremo',name:'Extremo',desc:'Questões extremas',emoji:'🔴',pts:'50 pts'},
+];
+
+function renderMath(state,pi){
+  const body=document.getElementById('game-room-body');
+  const status=document.getElementById('game-room-status');
+  document.getElementById('game-room-scores').style.display='none';
+  status.style.display='flex';
+  const p0=state.players[0]||'?',p1=state.players[1]||'Aguardando...';
+  const waiting=state.players.length<2;
+  const scores=state.scores||[0,0];
+  const diff=MATH_DIFFS.find(d=>d.id===state.difficulty);
+  const chips=`
+    <div style="display:flex;gap:10px;width:100%;max-width:340px;">
+      <div class="g-player-chip" style="flex:1;justify-content:center;flex-direction:column;gap:2px;align-items:center;padding:10px 8px;">
+        <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;">${p0}${pi===0?' (você)':''}</div>
+        <div style="font-size:20px;font-weight:900;">${scores[0]} <span style="font-size:11px;color:var(--text3);font-weight:800;">pts</span></div>
+      </div>
+      <div style="display:flex;align-items:center;font-size:14px;font-weight:900;color:var(--text3);">VS</div>
+      <div class="g-player-chip" style="flex:1;justify-content:center;flex-direction:column;gap:2px;align-items:center;padding:10px 8px;">
+        <div style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:110px;">${p1}${pi===1?' (você)':''}</div>
+        <div style="font-size:20px;font-weight:900;">${scores[1]} <span style="font-size:11px;color:var(--text3);font-weight:800;">pts</span></div>
+      </div>
+    </div>`;
+  if(_mathTimer){clearInterval(_mathTimer);_mathTimer=null;}
+
+  if(state.finished){
+    status.innerHTML=state.winner==='draw'?`<div style="font-size:22px;">🤝</div><div style="font-weight:900;font-size:15px;">Empate! ${scores[0]} × ${scores[1]}</div>`:`<div style="font-size:22px;">🏆</div><div style="font-weight:900;font-size:15px;">${state.winner===state.players[pi]?'Você venceu! 🎉':'@'+state.winner+' venceu!'} ${scores[0]} × ${scores[1]}</div>`;
+    body.innerHTML=chips+`<div style="text-align:center;padding:26px 10px;"><div style="font-size:72px;">🧮</div><div style="font-size:15px;color:var(--text3);margin-top:8px;">Fim das ${state.totalRounds} rodadas${diff?' no nível '+diff.name:''}!</div></div>`;
+  }else if(waiting){
+    status.innerHTML=`<div style="font-size:18px;">⏳</div><div style="font-size:14px;color:var(--text3);">Aguardando oponente entrar...</div>`;
+    body.innerHTML=chips+`<div style="text-align:center;padding:26px 10px;"><div style="font-size:72px;">🧮</div><div style="font-size:15px;color:var(--text3);margin-top:8px;">Convide alguém para começar o duelo!</div></div>`;
+  }else if(state.phase==='lobby'){
+    const isHost=pi===0;
+    status.innerHTML=`<div style="font-size:18px;">🧮</div><div style="font-weight:800;font-size:14px;">${isHost?'Escolha a dificuldade':'Aguardando o anfitrião escolher a dificuldade...'}</div>`;
+    body.innerHTML=chips+`
+      <div style="width:100%;max-width:360px;display:flex;flex-direction:column;gap:10px;">
+        <div style="font-size:13px;color:var(--text3);text-align:center;">${state.totalRounds} rodadas · 30 segundos por rodada · quem responder primeiro ganha pontos</div>
+        ${MATH_DIFFS.map(d=>`<button onclick="${isHost?"mathStart('"+d.id+"')":''}" ${isHost?'':'disabled'} style="display:flex;align-items:center;gap:12px;padding:15px 16px;border-radius:16px;border:1px solid var(--border);background:var(--bg2);color:var(--text);cursor:${isHost?'pointer':'default'};touch-action:manipulation;text-align:left;">
+          <span style="font-size:26px;">${d.emoji}</span>
+          <span style="flex:1;"><span style="display:block;font-size:16px;font-weight:900;">${d.name}</span><span style="display:block;font-size:12px;color:var(--text3);">${d.desc}</span></span>
+          <span style="font-size:12px;font-weight:900;color:var(--red);">${d.pts}</span>
+        </button>`).join('')}
+      </div>`;
+  }else if(state.phase==='question'){
+    const startAt=state.questionStartAt||Date.now();
+    const rem=Math.max(0,30000-(Date.now()-startAt));
+    const myLocked=!!(state.locked&&state.locked[pi]);
+    const oppLocked=!!(state.locked&&state.locked[1-pi]);
+    status.innerHTML=`<div style="font-size:14px;font-weight:800;color:var(--text3);">Rodada ${state.round} de ${state.totalRounds}${diff?' · '+diff.name:''}</div><div style="flex:1;"></div><div id="math-timer-val" style="font-size:14px;font-weight:800;color:var(--red);">⏱ ${Math.ceil(rem/1000)}s</div>`;
+    body.innerHTML=chips+`
+      <div style="width:100%;max-width:380px;">
+        <div style="height:5px;background:var(--bg3);border-radius:3px;overflow:hidden;margin-bottom:16px;">
+          <div id="math-timer-bar" style="height:100%;width:${rem/300}%;background:linear-gradient(90deg,var(--red),#ff7043);border-radius:3px;"></div>
+        </div>
+        <div style="background:var(--bg2);border-radius:20px;padding:26px 20px;margin-bottom:16px;border:1px solid var(--border);text-align:center;">
+          <div style="font-size:34px;font-weight:900;letter-spacing:.5px;">${escHtml(state.question?state.question.text:'')} = ?</div>
+        </div>
+        ${myLocked
+          ?`<div style="text-align:center;padding:16px;font-size:15px;font-weight:800;color:#ff5252;">❌ Você errou esta rodada.<br><span style="font-size:13px;color:var(--text3);font-weight:600;">Aguardando o oponente ou o tempo acabar...</span></div>`
+          :`<div style="display:flex;gap:10px;">
+              <input id="math-answer" type="number" inputmode="numeric" placeholder="Sua resposta" value="${escHtml(_mathInput)}" oninput="_mathInput=this.value" onkeydown="if(event.key==='Enter')mathAnswer()" style="flex:1;padding:15px 16px;border-radius:15px;border:1.5px solid var(--border);background:var(--bg2);color:var(--text);font-size:19px;font-weight:800;text-align:center;outline:none;min-width:0;">
+              <button onclick="mathAnswer()" style="padding:15px 22px;border-radius:15px;border:none;background:linear-gradient(135deg,var(--red),var(--bm));color:#fff;font-size:16px;font-weight:900;cursor:pointer;touch-action:manipulation;">Responder</button>
+            </div>
+            ${oppLocked?`<div style="text-align:center;margin-top:12px;font-size:13px;font-weight:800;color:#69f0ae;">⚡ O oponente errou! A rodada é sua.</div>`:''}`}
+      </div>`;
+    const inp=document.getElementById('math-answer');
+    if(inp&&document.activeElement!==inp){inp.focus();}
+    _mathTimer=setInterval(()=>{
+      const r=Math.max(0,30000-(Date.now()-startAt));
+      const bar=document.getElementById('math-timer-bar');
+      const tv=document.getElementById('math-timer-val');
+      if(bar)bar.style.width=(r/300)+'%';
+      if(tv)tv.textContent='⏱ '+Math.ceil(r/1000)+'s';
+      if(r<=0){clearInterval(_mathTimer);_mathTimer=null;}
+    },120);
+  }else if(state.phase==='reveal'){
+    _mathInput='';
+    const r=state.lastResult||{};
+    const iScored=r.scorer===pi;
+    const oppScored=r.scorer===(1-pi);
+    status.innerHTML=`<div style="font-size:18px;">${iScored?'⚡':oppScored?'💨':'⏱'}</div><div style="font-weight:900;font-size:15px;">${iScored?'Você acertou primeiro! +'+r.points+' pts':oppScored?'@'+state.players[1-pi]+' acertou primeiro! +'+r.points+' pts':r.timeout?'Tempo esgotado! Ninguém pontuou.':'Ninguém acertou!'}</div>`;
+    body.innerHTML=chips+`
+      <div style="width:100%;max-width:380px;text-align:center;">
+        <div style="background:var(--bg2);border-radius:20px;padding:26px 20px;border:1px solid var(--border);">
+          <div style="font-size:30px;font-weight:900;">${escHtml(state.question?state.question.text:'')} = <span style="color:#69f0ae;">${state.question?state.question.answer:''}</span></div>
+        </div>
+        <div style="margin-top:14px;font-size:13px;color:var(--text3);">${state.round>=state.totalRounds?'Resultado final em instantes...':'Próxima rodada em instantes...'}</div>
+      </div>`;
+  }
+  document.getElementById('game-invite-open-btn').style.display=waiting?'':'none';
+  document.getElementById('game-room-actions').innerHTML=state.finished
+    ?`<button class="g-action-btn" onclick="requestRematch()" style="flex:1;">🔄 Revanche</button><button class="g-action-btn secondary" onclick="leaveGameRoom()">Voltar</button>`
+    :`<button class="g-action-btn secondary" onclick="leaveGameRoom()">Voltar</button>`;
+}
+function mathStart(diff){if(_gameCurrentCode)socket.emit('game_action',{roomCode:_gameCurrentCode,action:{difficulty:diff}});}
+function mathAnswer(){
+  const inp=document.getElementById('math-answer');
+  const v=inp?inp.value.trim():'';
+  if(v===''||!_gameCurrentCode)return;
+  _mathInput='';
+  socket.emit('game_action',{roomCode:_gameCurrentCode,action:{answer:Number(v)}});
+}
 
 function requestRematch(){
   if(_gameCurrentCode)socket.emit('game_rematch',{roomCode:_gameCurrentCode});
