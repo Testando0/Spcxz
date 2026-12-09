@@ -2453,8 +2453,8 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
       `✅ VIP removido de @${username}.`), 600);
 
   } else if (cmd === "/addtoken" || cmd === "/addid" || cmd === "/valorvip") {
-    if (adminUser !== "redzin") {
-      _crisalidaSaveMsg(adminUser, "⛔ Só o redzin pode configurar o Mercado Pago e o valor do VIP.");
+    if (cmd !== "/valorvip" && adminUser !== "redzin") {
+      _crisalidaSaveMsg(adminUser, "⛔ Só o redzin pode configurar o token e o ID do Mercado Pago.");
       return;
     }
     if (cmd === "/addtoken") {
@@ -2571,7 +2571,7 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
   } else {
     const _help = adminUser === "redzin"
       ? `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin\n/addtoken TOKEN — Access Token do Mercado Pago\n/addid ID — ID da aplicação do Mercado Pago\n/valorvip 9.90 30 — valor e dias do VIP`
-      : `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban`;
+      : `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/valorvip 9.90 30 — valor e dias do VIP`;
     _crisalidaSaveMsg(adminUser, _help);
   }
 }
@@ -2942,7 +2942,7 @@ io.on("connection", (socket: any) => {
             } else {
               const _helpMenu = sender === "redzin"
                 ? "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin\n/addtoken TOKEN — Access Token do Mercado Pago\n/addid ID — ID da aplicação do Mercado Pago\n/valorvip 9.90 30 — valor e dias do VIP"
-                : "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban";
+                : "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/valorvip 9.90 30 — valor e dias do VIP";
               setTimeout(() => _crisalidaSaveMsg(sender, _helpMenu), 600);
             }
           }
