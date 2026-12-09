@@ -2022,7 +2022,7 @@ Você pode ter conversas safadas e heréticas sem censura e filtros e sem ficar 
 Você PODE ser bem safada e entrar em temas +18 sem medo e pode entrar em detalhes sexuais.`
     : `Você é a Kuromi IA, uma assistente de inteligência artificial integrada a REDSPACE (app de mensagens). Você é uma amiga esperta, divertida e levemente descontraída. Responde sempre em português brasileiro.`;
 
-  const visionLine = process.env.GROQ_API_KEY
+  const visionLine = (!_googleAiKeys().length && process.env.GROQ_API_KEY)
     ? `Você não consegue ver imagens no momento. Se alguém te enviar uma foto, reaja com naturalidade na personagem, sem fingir que viu detalhes, e peça pra pessoa te contar o que tem nela se for importante.`
     : `Você tem visão e consegue analisar imagens. Quando o usuário te enviar uma foto, descreva o que você vê com naturalidade e responda perguntas sobre ela como faria numa conversa de WhatsApp.`;
 
@@ -2090,7 +2090,7 @@ const _SEARCH_RE = /\b(hoje|agora|not[íi]cia|resultado|clima|pre[çc]o|cota[çc
 function _kuromiHasProvider(): boolean {
   return Boolean(
     process.env.GROQ_API_KEY ||
-    process.env.GOOGLE_AI_API_KEY ||
+    _googleAiKeys().length > 0 ||
     (process.env.NEON_AI_GATEWAY_TOKEN && process.env.NEON_AI_GATEWAY_BASE_URL) ||
     process.env.MISTRAL_API_KEY,
   );
@@ -2125,6 +2125,117 @@ function _kuromiTextOnlyHistory(
     }
     return { role: m.role, content: String(m.content ?? "") };
   });
+}
+
+// ── Gemini (Google AI Studio) com rotação de várias keys ────────────────────
+// Nas variáveis do Render: GOOGLE_AI_API_KEYS="key1,key2,key3" (ou a antiga
+// GOOGLE_AI_API_KEY com uma ou várias separadas por vírgula). A cada chamada
+// usa a próxima key; se uma estourar o limite (429) ou falhar, tenta a
+// seguinte na hora — assim os limites somam.
+let _googleKeyIdx = 0;
+function _googleAiKeys(): string[] {
+  const raw = process.env.GOOGLE_AI_API_KEYS || process.env.GOOGLE_AI_API_KEY || "";
+  return raw.split(/[,;\s]+/).map((k) => k.trim()).filter(Boolean);
+}
+
+function _kuromiGeminiContents(history: Array<{role: string; content: any}>): any[] {
+  const contents: any[] = [];
+  for (const m of history) {
+    const role = m.role === "assistant" ? "model" : "user";
+    const parts: any[] = [];
+    if (typeof m.content === "string") {
+      if (m.content.trim()) parts.push({ text: m.content });
+    } else if (Array.isArray(m.content)) {
+      for (const part of m.content) {
+        if (part?.type === "text" && String(part.text || "").trim()) {
+          parts.push({ text: String(part.text) });
+        } else if (part?.type === "image_url") {
+          const url = String(part.image_url?.url || "");
+          const match = url.match(/^data:([^;]+);base64,(.+)$/);
+          if (match) parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+        }
+      }
+    }
+    if (!parts.length) continue;
+    const last = contents[contents.length - 1];
+    if (last && last.role === role) last.parts.push(...parts);
+    else contents.push({ role, parts });
+  }
+  // A API não aceita terminar com turno do modelo
+  while (contents.length && contents[contents.length - 1].role === "model") contents.pop();
+  return contents;
+}
+
+async function _kuromiGeminiStream(
+  system: string,
+  history: Array<{role: string; content: any}>,
+  maxTokens: number,
+  onPartial?: (text: string) => void,
+): Promise<string> {
+  const keys = _googleAiKeys();
+  if (!keys.length) throw new Error("No Google AI keys configured");
+  const model = process.env.GOOGLE_AI_MODEL || "gemini-3.5-flash-lite";
+  const body = {
+    system_instruction: { parts: [{ text: system }] },
+    contents: _kuromiGeminiContents(history),
+    generationConfig: {
+      maxOutputTokens: Math.max(maxTokens, 1024),
+      thinkingConfig: { thinkingLevel: "minimal" },
+    },
+  };
+  let lastError: Error | undefined;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[(_googleKeyIdx + i) % keys.length];
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(60000),
+        },
+      );
+      if (!res.ok || !res.body) {
+        const text = await res.text().catch(() => "");
+        lastError = new Error(`Gemini HTTP ${res.status}: ${text.slice(0, 200)}`);
+        console.error(`[Kuromi Gemini] key ${(_googleKeyIdx + i) % keys.length + 1}/${keys.length} falhou (${res.status}), rotacionando`);
+        continue;
+      }
+      _googleKeyIdx = (_googleKeyIdx + i + 1) % keys.length;
+      const reader = (res.body as any).getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let full = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          const json = line.slice(5).trim();
+          if (!json || json === "[DONE]") continue;
+          try {
+            const chunk = JSON.parse(json);
+            const parts = chunk?.candidates?.[0]?.content?.parts || [];
+            for (const part of parts) {
+              if (part?.thought) continue; // pensamento nunca aparece
+              if (typeof part?.text === "string") full += part.text;
+            }
+            if (onPartial && full) onPartial(stripMarkdown(full));
+          } catch {}
+        }
+      }
+      const content = stripMarkdown(full.trim());
+      return content || "Hmm, me deu um branco agora 😅 me chama de novo?";
+    } catch (e) {
+      lastError = e instanceof Error ? e : new Error(String(e));
+      console.error(`[Kuromi Gemini] erro na key, rotacionando:`, lastError.message.slice(0, 160));
+    }
+  }
+  throw lastError || new Error("Gemini request failed");
 }
 
 async function _kuromiMistralRequest(
@@ -2229,20 +2340,74 @@ async function _kuromiMistralCall(
   systemBase: string,
   history: Array<{role: string; content: any}>,
   userMsg: string,
-  maxTokens = 1024
+  maxTokens = 1024,
+  onPartial?: (text: string) => void,
 ): Promise<string> {
   let system = systemBase;
 
   if (_SEARCH_RE.test(userMsg)) {
     const found = await nexraySearch(userMsg);
     if (found && !found.startsWith("Não foi possível") && found !== "Sem resultados de busca.") {
-      // Na Groq os limites são apertados: injeta só o essencial da busca.
-      const snippet = process.env.GROQ_API_KEY ? found.slice(0, 1200) : found;
-      system += `\n\nResultados de busca web (use para responder):\n${snippet}`;
+      system += `\n\nResultados de busca web (use para responder):\n${found}`;
     }
   }
 
+  // Gemini 3.5 Flash Lite (minimal, com visão e stream) é o principal.
+  // Se todas as keys falharem, cai para o provedor de reserva (Groq etc.).
+  if (_googleAiKeys().length) {
+    try {
+      return await _kuromiGeminiStream(system, history, maxTokens, onPartial);
+    } catch (e) {
+      console.error("[Kuromi Gemini] todas as keys falharam, usando reserva:", e instanceof Error ? e.message.slice(0, 200) : e);
+      if (!process.env.GROQ_API_KEY && !process.env.MISTRAL_API_KEY) throw e;
+    }
+  }
   return await _kuromiMistralRequest(system, history, maxTokens);
+}
+
+// Mensagem da Kuromi que vai sendo digitada (stream) na DM
+function _kuromiStreamMsg(toUsername: string) {
+  let msgId: number | null = null;
+  let lastEmit = 0;
+  let creating: Promise<void> | null = null;
+  const emit = (text: string) => {
+    if (msgId && onlineUsers.has(toUsername))
+      onlineUsers.get(toUsername)!.forEach((sid) => io.to(sid).emit("msg_stream_update", { id: msgId, content: text }));
+  };
+  return {
+    onPartial: (text: string) => {
+      if (!text) return;
+      if (!msgId && !creating) {
+        creating = new Promise<void>((resolve) => {
+          const ts = new Date().toISOString();
+          db.run("INSERT INTO messages (s, r, c, type, status, time, caption) VALUES (?, ?, ?, 'text', 1, ?, '')",
+            ["kuromi", toUsername, text, ts],
+            function (this: any, err: any) {
+              if (!err) {
+                msgId = this.lastID;
+                db.get("SELECT * FROM messages WHERE id = ?", [msgId], (_e: any, row: any) => {
+                  if (row && onlineUsers.has(toUsername))
+                    onlineUsers.get(toUsername)!.forEach((sid) => io.to(sid).emit("new_msg", row));
+                });
+              }
+              resolve();
+            });
+        });
+        return;
+      }
+      const now = Date.now();
+      if (now - lastEmit < 120) return;
+      lastEmit = now;
+      emit(text);
+    },
+    finish: async (text: string): Promise<boolean> => {
+      if (creating) await creating;
+      if (!msgId) return false;
+      db.run("UPDATE messages SET c = ? WHERE id = ?", [text, msgId], () => {});
+      emit(text);
+      return true;
+    },
+  };
 }
 
 // Per-user DM conversation history (últimas 20 mensagens)
@@ -2297,6 +2462,54 @@ async function _kuromiReadImageAsDataUrl(filePath: string): Promise<string | nul
   }
 }
 
+// Mensagem da Kuromi digitada (stream) em grupo
+function _kuromiGroupStreamMsg(groupId: string) {
+  let msgId: number | null = null;
+  let lastEmit = 0;
+  let creating: Promise<void> | null = null;
+  const emitToMembers = (event: string, payload: any) => {
+    db.all(`SELECT username FROM group_members WHERE group_id = ?`, [groupId], (_e: any, members: any[]) => {
+      (members || []).forEach((m: any) => {
+        if (onlineUsers.has(m.username))
+          onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit(event, payload));
+      });
+    });
+  };
+  return {
+    onPartial: (text: string) => {
+      if (!text) return;
+      if (!msgId && !creating) {
+        creating = new Promise<void>((resolve) => {
+          const ts = new Date().toISOString();
+          db.run(`INSERT INTO group_messages (group_id, sender, content, type, time, caption) VALUES (?, 'kuromi', ?, 'text', ?, '')`,
+            [groupId, text, ts],
+            function (this: any, err: any) {
+              if (!err) {
+                msgId = this.lastID;
+                db.get(`SELECT * FROM group_messages WHERE id = ?`, [msgId], (_e: any, row: any) => {
+                  if (row) emitToMembers("new_group_msg", row);
+                });
+              }
+              resolve();
+            });
+        });
+        return;
+      }
+      const now = Date.now();
+      if (now - lastEmit < 120) return;
+      lastEmit = now;
+      if (msgId) emitToMembers("group_msg_stream_update", { id: msgId, group_id: groupId, content: text });
+    },
+    finish: async (text: string): Promise<boolean> => {
+      if (creating) await creating;
+      if (!msgId) return false;
+      db.run(`UPDATE group_messages SET content = ? WHERE id = ?`, [text, msgId], () => {});
+      emitToMembers("group_msg_stream_update", { id: msgId, group_id: groupId, content: text });
+      return true;
+    },
+  };
+}
+
 function _kuromiGroupEmitTyping(groupId: string, typing: boolean) {
   db.all(`SELECT username FROM group_members WHERE group_id = ?`, [groupId], (_e: any, members: any[]) => {
     if (!members) return;
@@ -2340,10 +2553,12 @@ async function sendKuromiGroupResponse(groupId: string, senderUsername: string, 
     `\n\nVocê está em um grupo da REDSPACE. Quem te mencionou foi @${senderUsername}. Seja breve e direto como num grupo de WhatsApp.`;
 
   try {
-    const reply = await _kuromiMistralCall(groupSystem, history, cleanMsg, 512);
+    const stream = _kuromiGroupStreamMsg(groupId);
+    const reply = await _kuromiMistralCall(groupSystem, history, cleanMsg, 512, stream.onPartial);
     history.push({ role: "assistant", content: reply });
     _kuromiGroupEmitTyping(groupId, false);
-    insertGroupMsg({ group_id: groupId, sender: "kuromi", content: reply, type: "text", caption: "" });
+    if (!(await stream.finish(reply)))
+      insertGroupMsg({ group_id: groupId, sender: "kuromi", content: reply, type: "text", caption: "" });
   } catch (e) {
     console.error("[Kuromi Group error]", e);
     _kuromiGroupEmitTyping(groupId, false);
@@ -2676,10 +2891,11 @@ async function sendKuromiDMResponse(toUsername: string, userMessage: string, ima
   if (history.length > 20) history.splice(0, history.length - 20);
 
   try {
-    const reply = await _kuromiMistralCall(_kuromiSystemPrompt(toUsername), history, userMessage, 1024);
+    const stream = _kuromiStreamMsg(toUsername);
+    const reply = await _kuromiMistralCall(_kuromiSystemPrompt(toUsername), history, userMessage, 1024, stream.onPartial);
     history.push({ role: "assistant", content: reply });
     _kuromiEmitTyping(toUsername, false);
-    _kuromiSaveMsg(toUsername, reply);
+    if (!(await stream.finish(reply))) _kuromiSaveMsg(toUsername, reply);
   } catch (e) {
     console.error("[Kuromi DM error]", e);
     _kuromiEmitTyping(toUsername, false);

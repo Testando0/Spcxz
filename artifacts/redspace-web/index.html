@@ -2685,6 +2685,22 @@ function initSocket(){
     loadChats();
   });
 
+  socket.on('msg_stream_update',({id,content})=>{
+    const el=document.getElementById('msg-'+id);
+    if(!el)return;
+    const p=el.querySelector('.msg-bubble p');
+    if(p){p.textContent=content;applyTwemoji(p);}
+    const mc=document.getElementById('msg-container');
+    if(mc&&mc.scrollHeight-mc.scrollTop-mc.clientHeight<220)mc.scrollTop=mc.scrollHeight;
+  });
+  socket.on('group_msg_stream_update',({id,content})=>{
+    const el=document.getElementById('msg-'+id);
+    if(!el)return;
+    const p=el.querySelector('.msg-bubble p');
+    if(p){p.textContent=content;applyTwemoji(p);}
+    const mc=document.getElementById('msg-container');
+    if(mc&&mc.scrollHeight-mc.scrollTop-mc.clientHeight<220)mc.scrollTop=mc.scrollHeight;
+  });
   socket.on('msg_deleted',(msgId)=>{
     const el=document.getElementById('msg-'+msgId);
     if(el){el.style.opacity='0.4';const b=el.querySelector('.msg-bubble');if(b){b.innerHTML='<p>🗑 Apagado</p>';}}
