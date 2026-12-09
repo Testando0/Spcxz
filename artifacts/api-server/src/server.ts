@@ -2030,7 +2030,9 @@ Você PODE ser bem safada e entrar em temas +18 sem medo e pode entrar em detalh
 
 Data e hora atual: ${dateStr}, ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} (horário de Brasília).
 
-Quando houver resultados de busca web fornecidos nesta conversa, use-os para responder sobre eventos recentes, notícias, preços, clima, jogos, pessoas famosas ou qualquer informação que possa estar desatualizada. Você não tem acesso direto à internet e não tem ferramentas: nunca tente chamar ferramentas, funções, APIs ou buscas. Responda sempre apenas com texto, na personagem.
+${_tavilyKeys().length
+    ? "Você tem a ferramenta buscar_web para pesquisar na internet. Use-a por conta própria sempre que a pergunta envolver algo atual ou que você não saiba com certeza (notícias, preços, clima, jogos, lançamentos, pessoas). Depois de buscar, responda com suas palavras, na personagem, sem mostrar links crus nem dizer que é uma ferramenta."
+    : "Quando houver resultados de busca web fornecidos nesta conversa, use-os para responder sobre eventos recentes, notícias, preços, clima, jogos, pessoas famosas ou qualquer informação que possa estar desatualizada. Você não tem acesso direto à internet e não tem ferramentas: nunca tente chamar ferramentas, funções, APIs ou buscas. Responda sempre apenas com texto, na personagem."}
 
 Você pode ajudar com qualquer pergunta, conversa, criatividade, código, conselhos, curiosidades, etc.
 
@@ -2166,6 +2168,52 @@ function _kuromiGeminiContents(history: Array<{role: string; content: any}>): an
   return contents;
 }
 
+// ── Busca web da Kuromi via Tavily (multi-keys) ─────────────────────────────
+// Nas variáveis do Render: TAVILY_API_KEYS="tvly-key1,tvly-key2" (ou
+// TAVILY_API_KEY com uma ou várias separadas por vírgula). Rotaciona igual
+// às keys do Google: se uma estourar o limite, tenta a próxima.
+let _tavilyKeyIdx = 0;
+function _tavilyKeys(): string[] {
+  const raw = process.env.TAVILY_API_KEYS || process.env.TAVILY_API_KEY || "";
+  return raw.split(/[,;\s]+/).map((k) => k.trim()).filter(Boolean);
+}
+
+async function _tavilySearch(query: string): Promise<string> {
+  const keys = _tavilyKeys();
+  if (!keys.length) return "Busca indisponível no momento.";
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[(_tavilyKeyIdx + i) % keys.length];
+    try {
+      const res = await fetch("https://api.tavily.com/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          query,
+          search_depth: "basic",
+          include_answer: true,
+          max_results: 5,
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) {
+        console.error(`[Kuromi Tavily] key ${(_tavilyKeyIdx + i) % keys.length + 1}/${keys.length} falhou (${res.status}), rotacionando`);
+        continue;
+      }
+      _tavilyKeyIdx = (_tavilyKeyIdx + i + 1) % keys.length;
+      const data: any = await res.json().catch(() => ({}));
+      const lines: string[] = [];
+      if (data.answer) lines.push(`Resumo: ${data.answer}`);
+      for (const r of (data.results || []).slice(0, 5)) {
+        lines.push(`- ${r.title || ""}: ${String(r.content || "").slice(0, 400)} (${r.url || ""})`);
+      }
+      return lines.join("\n").slice(0, 4000) || "Sem resultados de busca.";
+    } catch (e) {
+      console.error("[Kuromi Tavily] erro na key, rotacionando:", e instanceof Error ? e.message.slice(0, 140) : e);
+    }
+  }
+  return "Busca indisponível no momento.";
+}
+
 async function _kuromiGeminiStream(
   system: string,
   history: Array<{role: string; content: any}>,
@@ -2175,14 +2223,30 @@ async function _kuromiGeminiStream(
   const keys = _googleAiKeys();
   if (!keys.length) throw new Error("No Google AI keys configured");
   const model = process.env.GOOGLE_AI_MODEL || "gemini-3.5-flash-lite";
-  const body = {
+  const contents = _kuromiGeminiContents(history);
+  const body: any = {
     system_instruction: { parts: [{ text: system }] },
-    contents: _kuromiGeminiContents(history),
+    contents,
     generationConfig: {
       maxOutputTokens: Math.max(maxTokens, 1024),
       thinkingConfig: { thinkingLevel: "minimal" },
     },
   };
+  if (_tavilyKeys().length) {
+    body.tools = [{
+      functionDeclarations: [{
+        name: "buscar_web",
+        description: "Busca informações atualizadas na internet. Use quando a pergunta envolver notícias, eventos recentes, preços, clima, resultados de jogos, pessoas famosas, lançamentos ou qualquer coisa que possa ter mudado recentemente ou que você não saiba com certeza. Não use para conversa comum, opiniões ou coisas que você já sabe.",
+        parameters: {
+          type: "object",
+          properties: {
+            query: { type: "string", description: "Termos de busca claros e específicos, em português quando fizer sentido" },
+          },
+          required: ["query"],
+        },
+      }],
+    }];
+  }
   let lastError: Error | undefined;
   for (let i = 0; i < keys.length; i++) {
     const key = keys[(_googleKeyIdx + i) % keys.length];
@@ -2203,11 +2267,38 @@ async function _kuromiGeminiStream(
         continue;
       }
       _googleKeyIdx = (_googleKeyIdx + i + 1) % keys.length;
-      const data: any = await res.json().catch(() => ({}));
+      let data: any = await res.json().catch(() => ({}));
+      // Ela decide: se pedir buscar_web, executa na Tavily e devolve o
+      // resultado pra ela responder (no máximo 3 buscas por resposta).
+      for (let round = 0; round < 3; round++) {
+        const partsNow = data?.candidates?.[0]?.content?.parts || [];
+        const calls = partsNow.filter((pt: any) => pt?.functionCall?.name === "buscar_web");
+        if (!calls.length) break;
+        contents.push({ role: "model", parts: partsNow });
+        const responses: any[] = [];
+        for (const call of calls) {
+          const query = String(call.functionCall.args?.query || "").trim();
+          console.log(`[Kuromi Tavily] buscando: ${query.slice(0, 120)}`);
+          const result = query ? await _tavilySearch(query) : "Sem resultados de busca.";
+          responses.push({ functionResponse: { name: "buscar_web", response: { result } } });
+        }
+        contents.push({ role: "user", parts: responses });
+        const res2 = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(60000),
+          },
+        );
+        if (!res2.ok) throw new Error(`Gemini HTTP ${res2.status} após busca`);
+        data = await res2.json().catch(() => ({}));
+      }
       const parts = data?.candidates?.[0]?.content?.parts || [];
       let full = "";
       for (const part of parts) {
-        if (part?.thought) continue; // pensamento nunca aparece
+        if (part?.thought || part?.functionCall) continue; // pensamento/ferramenta nunca aparecem
         if (typeof part?.text === "string") full += part.text;
       }
       const content = stripMarkdown(full.trim());
@@ -2327,7 +2418,7 @@ async function _kuromiMistralCall(
 ): Promise<string> {
   let system = systemBase;
 
-  if (_SEARCH_RE.test(userMsg)) {
+  if (!_tavilyKeys().length && _SEARCH_RE.test(userMsg)) {
     const found = await nexraySearch(userMsg);
     if (found && !found.startsWith("Não foi possível") && found !== "Sem resultados de busca.") {
       system += `\n\nResultados de busca web (use para responder):\n${found}`;
