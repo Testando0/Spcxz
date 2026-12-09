@@ -3900,7 +3900,7 @@ function addMsg(msg,skipScroll=false){
   }else if(msg.type==='sticker'){
     bubble.classList.add('sticker-bubble');
     const isDiamondStk=src&&src.startsWith('💎:');
-    const isEmoji=src&&!isDiamondStk&&!src.startsWith('/')&&!src.startsWith('data:');
+    const isEmoji=src&&!isDiamondStk&&!src.startsWith('/')&&!src.startsWith('data:')&&!src.startsWith('http://')&&!src.startsWith('https://');
     let stickerEl;
     if(isDiamondStk){
       stickerEl=_buildDiamondStickerEl(src.slice(3),true);
@@ -4152,7 +4152,7 @@ function _fillGroupBubble(bubble,msg){
   }else if(msg.type==='sticker'){
     bubble.classList.add('sticker-bubble');
     const isDiamondStk2=src&&src.startsWith('💎:');
-    const isEmoji=src&&!isDiamondStk2&&!src.startsWith('/')&&!src.startsWith('data:');
+    const isEmoji=src&&!isDiamondStk2&&!src.startsWith('/')&&!src.startsWith('data:')&&!src.startsWith('http://')&&!src.startsWith('https://');
     let stickerEl2;
     if(isDiamondStk2){
       stickerEl2=_buildDiamondStickerEl(src.slice(3),true);
@@ -7795,7 +7795,7 @@ function buildStickerView(packId,forceRebuild){
     const cell=document.createElement('div');
     cell.className='sticker-cell';
     const isDiamondStk=stkContent&&stkContent.startsWith('💎:');
-    const isEmoji=stkContent&&!isDiamondStk&&!stkContent.startsWith('/')&&!stkContent.startsWith('data:');
+    const isEmoji=stkContent&&!isDiamondStk&&!stkContent.startsWith('/')&&!stkContent.startsWith('data:')&&!stkContent.startsWith('http://')&&!stkContent.startsWith('https://');
     if(isDiamondStk){
       cell.appendChild(_buildDiamondStickerEl(stkContent.slice(3),false));
     }else if(isEmoji){
@@ -7874,7 +7874,7 @@ function openStickerInfo(data){
     preview.innerHTML='';
     preview.appendChild(_buildDiamondStickerEl(data.content.slice(3),true));
   }else{
-    const isEmoji=data.content&&!data.content.startsWith('/')&&!data.content.startsWith('data:');
+    const isEmoji=data.content&&!data.content.startsWith('/')&&!data.content.startsWith('data:')&&!data.content.startsWith('http://')&&!data.content.startsWith('https://');
     if(isEmoji){
       preview.innerHTML=`<span class="stk-e" style="font-size:120px;">${data.content}</span>`;
     }else{
