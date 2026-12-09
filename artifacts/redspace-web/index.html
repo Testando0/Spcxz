@@ -1788,6 +1788,10 @@ function _applyVipFeatures(){
     const gs=document.getElementById('games-screen');if(gs)gs.classList.remove('open');
   }
 }
+function _applyAdminFeatures(){
+  const fab=document.getElementById('fab-admin-item');
+  if(fab)fab.style.display=window._myIsVerified?'flex':'none';
+}
 const _VIP_BENEFITS='<div style="text-align:left;margin:14px 4px 4px;display:grid;gap:9px;font-size:14px;">'
  +'<div>🎬 <b>Cinema</b> — assista junto com amigos</div>'
  +'<div>🎮 <b>Jogos</b> — Forca, Matemática, Memória e mais</div>'
@@ -1921,7 +1925,7 @@ function enter(u){
   // Show admin FAB if verified
   window._myIsVerified=!!u.is_verified;
   window._myIsVip=!!u.is_vip;_applyVipFeatures();
-  if(u.is_verified){const fab=document.getElementById('fab-admin-item');if(fab)fab.style.display='flex';}
+  _applyAdminFeatures();
   loadMyBlockedList();
   fetch(`/chat-wallpapers/${encodeURIComponent(me)}`).then(r=>r.json()).then(d=>{if(d&&d.wallpapers){chatWallpapers=d.wallpapers;localStorage.setItem('chatWallpapers',JSON.stringify(chatWallpapers));}}).catch(()=>{});
   initSocket();loadChats();loadStories();buildSettings();loadFriendRequests();
@@ -2834,8 +2838,7 @@ function initSocket(){
     // If this is the logged-in user, update their admin flag and panel access
     if(username===me){
       window._myIsVerified=!!is_verified;
-      const fab=document.getElementById('fab-admin-item');
-      if(fab)fab.style.display=is_verified?'flex':'none';
+      _applyAdminFeatures();
       buildSettings();
       if(is_verified)showToast('🛡️ Você agora é admin da REDSPACE! Painel admin liberado.','success');
       else showToast('ℹ️ Seu acesso de admin foi removido.','info');
@@ -5046,6 +5049,7 @@ function switchTab(tab){
 }
 function toggleFabMenu(){
   _applyVipFeatures();
+  _applyAdminFeatures();
   const m=document.getElementById('fab-menu');
   const o=document.getElementById('fab-overlay');
   const isOpen=m.style.display==='block';
@@ -9197,7 +9201,7 @@ window.onload=function(){
         window._myIsVerified=!!u2.is_verified;
         window._myIsVip=!!u2.is_vip;
         _applyVipFeatures();
-        if(u2.is_verified){const fab=document.getElementById('fab-admin-item');if(fab)fab.style.display='flex';}
+        _applyAdminFeatures();
         buildSettings();
       }).catch(()=>{});
       loadMyBlockedList();
