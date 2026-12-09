@@ -828,12 +828,27 @@ img[src=""]{display:none;}
   <div id="fab-games-item" class="fab-menu-item" style="display:none;" onclick="closeFabMenu();openGames()">
     <svg style="width:20px;height:20px;flex-shrink:0;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="2" y="6" width="20" height="14" rx="4"/><path d="M6 10v4M4 12h4M14.5 12h3M17.5 10v2"/></svg> Jogos
   </div>
+  <div id="fab-vip-item" class="fab-menu-item" style="color:#ffd93d;font-weight:700;" onclick="closeFabMenu();openVip()">
+    <span style="font-size:19px;line-height:1;">💎</span> VIP
+  </div>
   <div style="height:1px;background:var(--border);margin:4px 8px;"></div>
   <div class="fab-menu-item" onclick="closeFabMenu();switchTab('friends')">
     <svg style="width:20px;height:20px;flex-shrink:0;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg> Amigos
   </div>
   <div id="fab-admin-item" class="fab-menu-item" style="display:none;color:var(--red);" onclick="closeFabMenu();openAdminPanel()">
     <svg style="width:20px;height:20px;flex-shrink:0;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg> Painel Admin
+  </div>
+</div>
+
+<!-- ===== VIP MODAL ===== -->
+<div id="vip-modal" style="display:none;position:fixed;inset:0;z-index:3600;background:rgba(0,0,0,.82);align-items:center;justify-content:center;padding:20px;" onclick="if(event.target===this)closeVip()">
+  <div style="width:100%;max-width:360px;border-radius:26px;padding:2px;background:linear-gradient(145deg,#ffd93d,#ff6b9d,#7c4dff,#00d4ff);box-shadow:0 24px 70px rgba(124,77,255,.45);animation:fabIn .2s ease both;">
+    <div style="background:linear-gradient(180deg,#14101f,#050505);border-radius:24px;padding:26px 22px 22px;text-align:center;position:relative;overflow:hidden;">
+      <button onclick="closeVip()" style="position:absolute;top:10px;right:14px;background:none;border:none;color:#aaa;font-size:22px;cursor:pointer;touch-action:manipulation;">✕</button>
+      <div style="font-size:64px;line-height:1;filter:drop-shadow(0 8px 22px rgba(0,212,255,.55));animation:dmFloat 2.4s ease-in-out infinite;">💎</div>
+      <div style="font-size:26px;font-weight:900;letter-spacing:.5px;margin-top:8px;background:linear-gradient(90deg,#ffd93d,#ff6b9d,#b388ff);-webkit-background-clip:text;background-clip:text;color:transparent;">REDSPACE VIP</div>
+      <div id="vip-body" style="margin-top:14px;color:#ddd;font-size:14px;line-height:1.55;">Carregando…</div>
+    </div>
   </div>
 </div>
 
@@ -1773,6 +1788,67 @@ function _applyVipFeatures(){
     const gs=document.getElementById('games-screen');if(gs)gs.classList.remove('open');
   }
 }
+const _VIP_BENEFITS='<div style="text-align:left;margin:14px 4px 4px;display:grid;gap:9px;font-size:14px;">'
+ +'<div>🎬 <b>Cinema</b> — assista junto com amigos</div>'
+ +'<div>🎮 <b>Jogos</b> — Forca, Matemática, Memória e mais</div>'
+ +'<div>💎 <b>Stickers Diamond</b> animados exclusivos</div>'
+ +'<div>🎵 <b>/play da Kuromi</b> nas chamadas</div></div>';
+async function openVip(){
+  const modal=document.getElementById('vip-modal');
+  const body=document.getElementById('vip-body');
+  modal.style.display='flex';
+  body.innerHTML='Carregando…';
+  try{
+    const r=await fetch('/api/vip/info?username='+encodeURIComponent(me));
+    const d=await r.json();
+    window._vipInfo=d;
+    const price='R$ '+Number(d.price).toFixed(2).replace('.',',');
+    if(d.is_vip){
+      const exp=new Date(d.vip_expires_at);
+      const daysLeft=Math.max(0,Math.ceil((exp-Date.now())/86400000));
+      body.innerHTML='<div style="font-size:17px;font-weight:800;color:#ffd93d;">👑 Você é VIP!</div>'
+        +'<div style="margin-top:10px;font-size:15px;">Restam <b style="color:#00d4ff;font-size:20px;">'+daysLeft+' dia'+(daysLeft===1?'':'s')+'</b></div>'
+        +'<div style="color:#999;font-size:13px;margin-top:4px;">Válido até '+exp.toLocaleDateString('pt-BR')+' às '+exp.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})+'</div>'
+        +_VIP_BENEFITS
+        +'<button onclick="buyVip(this)" style="margin-top:18px;width:100%;padding:14px;border:none;border-radius:16px;font-size:16px;font-weight:900;color:#1a1000;background:linear-gradient(90deg,#ffd93d,#ffb300);cursor:pointer;touch-action:manipulation;box-shadow:0 10px 26px rgba(255,179,0,.35);">Renovar por '+price+' / '+d.days+' dias</button>';
+    }else{
+      body.innerHTML='<div style="color:#bbb;">Desbloqueie tudo que o Redspace tem de melhor:</div>'
+        +_VIP_BENEFITS
+        +'<div style="margin-top:16px;"><span style="font-size:34px;font-weight:900;color:#ffd93d;">'+price+'</span> <span style="color:#999;">/ '+d.days+' dias</span></div>'
+        +(d.configured
+          ?'<button onclick="buyVip(this)" style="margin-top:14px;width:100%;padding:15px;border:none;border-radius:16px;font-size:17px;font-weight:900;color:#fff;background:linear-gradient(90deg,#009ee3,#00b1ea);cursor:pointer;touch-action:manipulation;box-shadow:0 10px 26px rgba(0,158,227,.4);">💳 Comprar com Mercado Pago</button><div style="color:#888;font-size:12px;margin-top:10px;">Pix, cartão ou boleto · ativação automática</div>'
+          :'<div style="margin-top:14px;color:#ffb300;font-weight:700;">⏳ Pagamento em configuração.<br>Volte em breve!</div>');
+    }
+  }catch(e){
+    body.innerHTML='<div style="color:#ff8a80;">Não consegui carregar agora. Tente de novo.</div>';
+  }
+}
+function closeVip(){document.getElementById('vip-modal').style.display='none';}
+async function buyVip(btn){
+  btn.disabled=true;btn.textContent='Abrindo pagamento…';
+  try{
+    const r=await fetch('/api/vip/checkout',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:me})});
+    const d=await r.json();
+    if(!d.ok||!d.init_point)throw new Error(d.error||'falha');
+    window.open(d.init_point,'_blank');
+    showToast('Finalize o pagamento e volte — o VIP ativa sozinho 💎');
+    closeVip();
+    let tries=0;
+    const iv=setInterval(async()=>{
+      tries++;
+      try{
+        const rr=await fetch('/api/vip/info?username='+encodeURIComponent(me));
+        const dd=await rr.json();
+        if(dd.is_vip){clearInterval(iv);window._myIsVip=true;_applyVipFeatures();showToast('💎 VIP ativado! Aproveite!');}
+      }catch(e){}
+      if(tries>=40)clearInterval(iv);
+    },5000);
+  }catch(e){
+    btn.disabled=false;btn.textContent='💳 Comprar com Mercado Pago';
+    showToast(e.message||'Não foi possível iniciar o pagamento','error');
+  }
+}
+
 
 // ====== HELPERS ======
 function escHtml(s){if(!s)return '';return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}

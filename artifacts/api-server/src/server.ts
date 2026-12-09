@@ -780,6 +780,21 @@ const _pgInit = async (): Promise<void> => {
       )`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_fcm_username ON fcm_tokens(username)`);
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS app_config (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS mp_payments (
+        payment_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        amount NUMERIC,
+        status TEXT NOT NULL,
+        processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
+
     console.log("[REDSPACE] PostgreSQL schema ready");
   } finally {
     client.release();
@@ -2367,6 +2382,40 @@ async function _getUserByUsername(username: string): Promise<any | null> {
   return null;
 }
 
+// ── Config do app (Mercado Pago / VIP) ──────────────────────────────────────
+async function _cfgGet(key: string): Promise<string | null> {
+  try {
+    const r = await pool.query(`SELECT value FROM app_config WHERE key=$1`, [key]);
+    return r.rows[0]?.value ?? null;
+  } catch { return null; }
+}
+async function _cfgSet(key: string, value: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO app_config (key, value, updated_at) VALUES ($1,$2,NOW())
+     ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=NOW()`,
+    [key, value]);
+}
+async function _vipConfig(): Promise<{ token: string | null; appId: string | null; price: number; days: number }> {
+  const [token, appId, price, days] = await Promise.all([
+    _cfgGet("mp_access_token"), _cfgGet("mp_app_id"), _cfgGet("vip_price"), _cfgGet("vip_days")]);
+  return {
+    token, appId,
+    price: Math.max(0.01, parseFloat(price || "9.90") || 9.90),
+    days: Math.max(1, parseInt(days || "30") || 30),
+  };
+}
+async function _grantVipDays(username: string, days: number): Promise<string> {
+  const target = await _getUserByUsername(username);
+  const now = Date.now();
+  const current = target?.vip_expires_at ? new Date(target.vip_expires_at).getTime() : 0;
+  const base = Math.max(now, isNaN(current) ? 0 : current);
+  const expires = new Date(base + days * 86400000).toISOString();
+  if (target) { target.is_vip = true; target.vip_expires_at = expires; }
+  await pool.query(`UPDATE users SET is_vip=1, vip_expires_at=$1 WHERE username=$2`, [expires, username]).catch(() => {});
+  io.emit("user_vip_update", { username, is_vip: true, vip_expires_at: expires });
+  return expires;
+}
+
 async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Promise<void> {
   const parts = cmdText.trim().split(/\s+/);
   const cmd = parts[0].toLowerCase();
@@ -2402,6 +2451,31 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
     io.emit("user_vip_update", { username, is_vip: false, vip_expires_at: null });
     setTimeout(() => _crisalidaSaveMsg(adminUser,
       `✅ VIP removido de @${username}.`), 600);
+
+  } else if (cmd === "/addtoken" || cmd === "/addid" || cmd === "/valorvip") {
+    if (adminUser !== "redzin") {
+      _crisalidaSaveMsg(adminUser, "⛔ Só o redzin pode configurar o Mercado Pago e o valor do VIP.");
+      return;
+    }
+    if (cmd === "/addtoken") {
+      const token = (parts[1] || "").trim();
+      if (!token || token.length < 20) { _crisalidaSaveMsg(adminUser, "❌ Uso: /addtoken SEU_ACCESS_TOKEN\nPegue em Mercado Pago Developers → sua aplicação → Credenciais de produção → Access Token."); return; }
+      await _cfgSet("mp_access_token", token);
+      setTimeout(() => _crisalidaSaveMsg(adminUser, "✅ Access Token do Mercado Pago salvo e atualizado! 🔐\nApaguei sua mensagem com o token do histórico por segurança."), 600);
+    } else if (cmd === "/addid") {
+      const appId = (parts[1] || "").trim();
+      if (!appId) { _crisalidaSaveMsg(adminUser, "❌ Uso: /addid SEU_APP_ID"); return; }
+      await _cfgSet("mp_app_id", appId);
+      setTimeout(() => _crisalidaSaveMsg(adminUser, `✅ ID da aplicação do Mercado Pago salvo: ${appId}`), 600);
+    } else {
+      const price = parseFloat(String(parts[1] || "").replace(",", "."));
+      const days = parseInt(parts[2] || "") || null;
+      if (!price || price <= 0) { _crisalidaSaveMsg(adminUser, "❌ Uso: /valorvip 9.90 (opcional: /valorvip 9.90 30 para 30 dias)"); return; }
+      await _cfgSet("vip_price", price.toFixed(2));
+      if (days && days > 0) await _cfgSet("vip_days", String(days));
+      const cfg = await _vipConfig();
+      setTimeout(() => _crisalidaSaveMsg(adminUser, `💎 VIP atualizado: R$ ${cfg.price.toFixed(2).replace(".", ",")} por ${cfg.days} dias.`), 600);
+    }
 
   } else if (cmd === "/banir") {
     if (!rawArg) { _crisalidaSaveMsg(adminUser, "❌ Uso: /banir @usuario"); return; }
@@ -2496,7 +2570,7 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
 
   } else {
     const _help = adminUser === "redzin"
-      ? `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin`
+      ? `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin\n/addtoken TOKEN — Access Token do Mercado Pago\n/addid ID — ID da aplicação do Mercado Pago\n/valorvip 9.90 30 — valor e dias do VIP`
       : `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban`;
     _crisalidaSaveMsg(adminUser, _help);
   }
@@ -2857,10 +2931,17 @@ io.on("connection", (socket: any) => {
           } else {
             const cmdText = (data.type === "text" || !data.type) ? String(data.c || "").trim() : "";
             if (cmdText.startsWith("/")) {
+              if (/^\/addtoken\b/i.test(cmdText)) {
+                const _tokMsgId = this.lastID;
+                db.run("DELETE FROM messages WHERE id = ?", [_tokMsgId], () => {
+                  if (onlineUsers.has(sender))
+                    onlineUsers.get(sender)!.forEach((sid) => io.to(sid).emit("msg_deleted", _tokMsgId));
+                });
+              }
               _executeCrisalidaCommand(sender, cmdText).catch(() => {});
             } else {
               const _helpMenu = sender === "redzin"
-                ? "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin"
+                ? "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin\n/addtoken TOKEN — Access Token do Mercado Pago\n/addid ID — ID da aplicação do Mercado Pago\n/valorvip 9.90 30 — valor e dias do VIP"
                 : "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban";
               setTimeout(() => _crisalidaSaveMsg(sender, _helpMenu), 600);
             }
@@ -6064,6 +6145,83 @@ app.post("/api/calls/debug", async (req: any, res: any) => {
   const b = req.body || {};
   console.error(`[calls/debug] stage=${String(b.stage || "?")} type=${String(b.type || "?")} isLiveCall=${String(b.isLiveCall || "?")} foreground=${String(b.foreground || "?")} detail=${String(b.detail || "").slice(0, 200)}`);
   res.json({ ok: true });
+});
+
+// ── VIP pago via Mercado Pago (Checkout Pro) ────────────────────────────────
+app.get("/api/vip/info", async (req: any, res: any) => {
+  const username = String(req.query.username || "").toLowerCase();
+  const cfg = await _vipConfig();
+  const u = username ? await _getUserByUsername(username) : null;
+  const expires = u?.vip_expires_at || null;
+  const isVip = !!(u?.is_vip && expires && new Date(expires).getTime() > Date.now());
+  res.json({ ok: true, is_vip: isVip, vip_expires_at: expires, price: cfg.price, days: cfg.days, configured: !!cfg.token });
+});
+
+app.post("/api/vip/checkout", async (req: any, res: any) => {
+  const username = String(req.body?.username || "").toLowerCase();
+  if (!username) return res.status(400).json({ ok: false, error: "Usuário inválido." });
+  const target = await _getUserByUsername(username);
+  if (!target) return res.status(404).json({ ok: false, error: "Usuário não encontrado." });
+  const cfg = await _vipConfig();
+  if (!cfg.token) return res.status(503).json({ ok: false, error: "Pagamento ainda não configurado. Tente mais tarde." });
+  try {
+    const r = await fetch("https://api.mercadopago.com/checkout/preferences", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.token}` },
+      body: JSON.stringify({
+        items: [{ id: "redspace-vip", title: `Redspace VIP — ${cfg.days} dias`, description: "Cinema, Jogos, stickers Diamond e /play da Kuromi", quantity: 1, currency_id: "BRL", unit_price: cfg.price }],
+        external_reference: `vip:${username}:${cfg.days}`,
+        notification_url: "https://redspace-api.onrender.com/api/mp/webhook",
+        back_urls: { success: "https://redspace-api.onrender.com/api/vip/retorno", failure: "https://redspace-api.onrender.com/api/vip/retorno", pending: "https://redspace-api.onrender.com/api/vip/retorno" },
+        auto_return: "approved",
+        metadata: { username, days: cfg.days, app_id: cfg.appId || "" },
+      }),
+    });
+    const data: any = await r.json().catch(() => ({}));
+    if (!r.ok || !data.init_point) {
+      console.error("[mp] preference failed", r.status, JSON.stringify(data).slice(0, 300));
+      return res.status(502).json({ ok: false, error: "Não foi possível iniciar o pagamento. Tente de novo." });
+    }
+    res.json({ ok: true, init_point: data.init_point, price: cfg.price, days: cfg.days });
+  } catch (e) {
+    console.error("[mp] preference error", e);
+    res.status(502).json({ ok: false, error: "Não foi possível iniciar o pagamento. Tente de novo." });
+  }
+});
+
+app.get("/api/vip/retorno", (_req: any, res: any) => {
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.send(`<!doctype html><html lang="pt-BR"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Redspace VIP</title></head><body style="background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:48px 24px"><div style="font-size:64px">💎</div><h2>Pagamento recebido!</h2><p>Volte para o Redspace — seu VIP é ativado automaticamente em alguns segundos.</p></body></html>`);
+});
+
+app.post("/api/mp/webhook", async (req: any, res: any) => {
+  res.json({ ok: true }); // responde rápido; processa em seguida
+  try {
+    const type = req.body?.type || req.query?.type;
+    const paymentId = req.body?.data?.id || req.query?.["data.id"];
+    if (type !== "payment" || !paymentId) return;
+    const cfg = await _vipConfig();
+    if (!cfg.token) return;
+    const r = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
+      headers: { Authorization: `Bearer ${cfg.token}` },
+    });
+    if (!r.ok) return;
+    const pay: any = await r.json().catch(() => ({}));
+    if (pay.status !== "approved") return;
+    const ref = String(pay.external_reference || "");
+    const m = ref.match(/^vip:([a-z0-9_.-]+):(\d+)$/i);
+    if (!m) return;
+    const username = m[1].toLowerCase();
+    const days = parseInt(m[2]) || cfg.days;
+    const ins = await pool.query(
+      `INSERT INTO mp_payments (payment_id, username, amount, status) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (payment_id) DO NOTHING RETURNING payment_id`,
+      [String(paymentId), username, pay.transaction_amount || null, pay.status]).catch(() => null);
+    if (!ins || ins.rowCount === 0) return; // já processado
+    const expires = await _grantVipDays(username, days);
+    _crisalidaSaveMsg(username, `💎 Pagamento aprovado! Você agora é VIP por ${days} dias.\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos e os stickers Diamond!`);
+    console.log(`[mp] VIP ativado para ${username} (${days} dias, pagamento ${paymentId})`);
+  } catch (e) { console.error("[mp] webhook error", e); }
 });
 
 app.get("/api/healthz", (_req, res) => {
