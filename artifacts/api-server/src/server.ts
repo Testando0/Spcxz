@@ -2216,11 +2216,57 @@ async function _tavilySearch(query: string): Promise<string> {
   return "Busca indisponível no momento.";
 }
 
+// ── Geração de imagem da Kuromi: FLUX.2 Klein 4B (Cloudflare Workers AI) ────
+// Variáveis no Render: CLOUDFLARE_ACCOUNT_ID e CLOUDFLARE_API_TOKEN
+// (aceita várias separadas por vírgula, rotacionando). Tamanho padrão
+// 512x512; ajuste com CF_IMAGE_WIDTH / CF_IMAGE_HEIGHT.
+let _cfKeyIdx = 0;
+function _cloudflareTokens(): string[] {
+  const raw = process.env.CLOUDFLARE_API_TOKENS || process.env.CLOUDFLARE_API_TOKEN || "";
+  return raw.split(/[,;\s]+/).map((k) => k.trim()).filter(Boolean);
+}
+function _fluxConfigured(): boolean {
+  return Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && _cloudflareTokens().length);
+}
+async function _fluxGenerateImage(promptEn: string): Promise<string | null> {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
+  const tokens = _cloudflareTokens();
+  if (!accountId || !tokens.length) return null;
+  const width = parseInt(process.env.CF_IMAGE_WIDTH || "512") || 512;
+  const height = parseInt(process.env.CF_IMAGE_HEIGHT || "512") || 512;
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[(_cfKeyIdx + i) % tokens.length];
+    try {
+      const form = new FormData();
+      form.append("prompt", promptEn);
+      form.append("width", String(width));
+      form.append("height", String(height));
+      const res = await fetch(
+        `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/@cf/black-forest-labs/flux-2-klein-4b`,
+        { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: form, signal: AbortSignal.timeout(90000) },
+      );
+      if (!res.ok) {
+        console.error(`[Kuromi Flux] token ${(_cfKeyIdx + i) % tokens.length + 1}/${tokens.length} falhou (${res.status}), rotacionando`);
+        continue;
+      }
+      _cfKeyIdx = (_cfKeyIdx + i + 1) % tokens.length;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (!buf.length) continue;
+      const mime = res.headers.get("content-type")?.split(";")[0] || "image/png";
+      return `data:${mime};base64,${buf.toString("base64")}`;
+    } catch (e) {
+      console.error("[Kuromi Flux] erro, rotacionando:", e instanceof Error ? e.message.slice(0, 140) : e);
+    }
+  }
+  return null;
+}
+
 async function _kuromiGeminiStream(
   system: string,
   history: Array<{role: string; content: any}>,
   maxTokens: number,
   onPartial?: (text: string) => void,
+  onImage?: (dataUrl: string) => void,
 ): Promise<string> {
   const keys = _googleAiKeys();
   if (!keys.length) throw new Error("No Google AI keys configured");
@@ -2234,9 +2280,9 @@ async function _kuromiGeminiStream(
       thinkingConfig: { thinkingLevel: "minimal" },
     },
   };
+  const _toolDecls: any[] = [];
   if (_tavilyKeys().length) {
-    body.tools = [{
-      functionDeclarations: [{
+    _toolDecls.push({
         name: "buscar_web",
         description: "Busca informações atualizadas na internet. Use quando a pergunta envolver notícias, eventos recentes, preços, clima, resultados de jogos, pessoas famosas, lançamentos ou qualquer coisa que possa ter mudado recentemente ou que você não saiba com certeza. Não use para conversa comum, opiniões ou coisas que você já sabe.",
         parameters: {
@@ -2246,9 +2292,22 @@ async function _kuromiGeminiStream(
           },
           required: ["query"],
         },
-      }],
-    }];
+    });
   }
+  if (_fluxConfigured() && onImage) {
+    _toolDecls.push({
+      name: "gerar_imagem",
+      description: "Gera uma imagem com IA (FLUX.2 Klein) e envia no chat. Use quando a pessoa pedir para criar, desenhar, gerar ou imaginar uma imagem, foto, arte ou ilustração. IMPORTANTE: antes de chamar, melhore o pedido da pessoa e escreva o prompt em INGLÊS, detalhado e rico para extrair o melhor do modelo: sujeito, ação, cenário, estilo (ex.: photorealistic, anime, 3D render, digital painting), iluminação, cores, composição e qualidade (ex.: highly detailed, sharp focus). Nunca passe o pedido cru nem em português.",
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: { type: "string", description: "Prompt final em inglês, detalhado e melhorado por você" },
+        },
+        required: ["prompt"],
+      },
+    });
+  }
+  if (_toolDecls.length) body.tools = [{ functionDeclarations: _toolDecls }];
   let lastError: Error | undefined;
   for (let i = 0; i < keys.length; i++) {
     const key = keys[(_googleKeyIdx + i) % keys.length];
@@ -2274,15 +2333,27 @@ async function _kuromiGeminiStream(
       // resultado pra ela responder (no máximo 3 buscas por resposta).
       for (let round = 0; round < 3; round++) {
         const partsNow = data?.candidates?.[0]?.content?.parts || [];
-        const calls = partsNow.filter((pt: any) => pt?.functionCall?.name === "buscar_web");
+        const calls = partsNow.filter((pt: any) => pt?.functionCall?.name === "buscar_web" || pt?.functionCall?.name === "gerar_imagem");
         if (!calls.length) break;
         contents.push({ role: "model", parts: partsNow });
         const responses: any[] = [];
         for (const call of calls) {
-          const query = String(call.functionCall.args?.query || "").trim();
-          console.log(`[Kuromi Tavily] buscando: ${query.slice(0, 120)}`);
-          const result = query ? await _tavilySearch(query) : "Sem resultados de busca.";
-          responses.push({ functionResponse: { name: "buscar_web", response: { result } } });
+          if (call.functionCall.name === "gerar_imagem") {
+            const promptEn = String(call.functionCall.args?.prompt || "").trim();
+            console.log(`[Kuromi Flux] gerando: ${promptEn.slice(0, 140)}`);
+            const dataUrl = promptEn ? await _fluxGenerateImage(promptEn) : null;
+            if (dataUrl && onImage) {
+              onImage(dataUrl);
+              responses.push({ functionResponse: { name: "gerar_imagem", response: { result: "Imagem gerada e enviada ao usuário no chat. Comente brevemente na personagem, sem repetir o prompt." } } });
+            } else {
+              responses.push({ functionResponse: { name: "gerar_imagem", response: { result: "Não foi possível gerar a imagem agora. Avise na personagem e peça para tentar de novo." } } });
+            }
+          } else {
+            const query = String(call.functionCall.args?.query || "").trim();
+            console.log(`[Kuromi Tavily] buscando: ${query.slice(0, 120)}`);
+            const result = query ? await _tavilySearch(query) : "Sem resultados de busca.";
+            responses.push({ functionResponse: { name: "buscar_web", response: { result } } });
+          }
         }
         contents.push({ role: "user", parts: responses });
         const res2 = await fetch(
@@ -2417,6 +2488,7 @@ async function _kuromiMistralCall(
   userMsg: string,
   maxTokens = 1024,
   onPartial?: (text: string) => void,
+  onImage?: (dataUrl: string) => void,
 ): Promise<string> {
   let system = systemBase;
 
@@ -2431,7 +2503,7 @@ async function _kuromiMistralCall(
   // Se todas as keys falharem, cai para o provedor de reserva (Groq etc.).
   if (_googleAiKeys().length) {
     try {
-      return await _kuromiGeminiStream(system, history, maxTokens, onPartial);
+      return await _kuromiGeminiStream(system, history, maxTokens, onPartial, onImage);
     } catch (e) {
       console.error("[Kuromi Gemini] todas as keys falharam, usando reserva:", e instanceof Error ? e.message.slice(0, 200) : e);
       if (!process.env.GROQ_API_KEY && !process.env.MISTRAL_API_KEY) throw e;
@@ -2628,7 +2700,9 @@ async function sendKuromiGroupResponse(groupId: string, senderUsername: string, 
     `\n\nVocê está em um grupo da REDSPACE. Quem te mencionou foi @${senderUsername}. Seja breve e direto como num grupo de WhatsApp.`;
 
   try {
-    const reply = await _kuromiMistralCall(groupSystem, history, cleanMsg, 512);
+    const reply = await _kuromiMistralCall(groupSystem, history, cleanMsg, 512, undefined, (dataUrl) => {
+      insertGroupMsg({ group_id: groupId, sender: "kuromi", content: dataUrl, type: "image", caption: "" });
+    });
     history.push({ role: "assistant", content: reply });
     _kuromiGroupEmitTyping(groupId, false);
     insertGroupMsg({ group_id: groupId, sender: "kuromi", content: reply, type: "text", caption: "" });
@@ -2959,7 +3033,10 @@ async function sendKuromiDMResponse(toUsername: string, userMessage: string, ima
   if (history.length > 20) history.splice(0, history.length - 20);
 
   try {
-    const reply = await _kuromiMistralCall(_kuromiSystemPrompt(toUsername), history, userMessage, 1024);
+    const reply = await _kuromiMistralCall(_kuromiSystemPrompt(toUsername), history, userMessage, 1024, undefined, async (dataUrl) => {
+      const saved = await saveBase64File(dataUrl, "uploads", "kuromi_img");
+      if (saved) _kuromiSaveMediaMsg(toUsername, saved, "image");
+    });
     history.push({ role: "assistant", content: reply });
     _kuromiEmitTyping(toUsername, false);
     _kuromiSaveMsg(toUsername, reply);
