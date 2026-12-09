@@ -795,6 +795,13 @@ const _pgInit = async (): Promise<void> => {
         processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`);
 
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS image_generations (
+        id SERIAL PRIMARY KEY,
+        username TEXT NOT NULL,
+        day TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`);
     console.log("[REDSPACE] PostgreSQL schema ready");
   } finally {
     client.release();
@@ -2037,6 +2044,11 @@ ${_tavilyKeys().length
     : "Quando houver resultados de busca web fornecidos nesta conversa, use-os para responder sobre eventos recentes, notícias, preços, clima, jogos, pessoas famosas ou qualquer informação que possa estar desatualizada. Você não tem acesso direto à internet e não tem ferramentas: nunca tente chamar ferramentas, funções, APIs ou buscas. Responda sempre apenas com texto, na personagem."}
 
 Você pode ajudar com qualquer pergunta, conversa, criatividade, código, conselhos, curiosidades, etc.
+${_fluxConfigured()
+    ? (_isVipUser(callerUsername)
+      ? "Você consegue gerar imagens com a ferramenta gerar_imagem (limite de 10 por dia para esta pessoa, que é VIP)."
+      : "Gerar imagens é um benefício exclusivo de usuários VIP e esta pessoa não é VIP: se ela pedir uma imagem, explique na personagem que é só para VIPs e convide a assinar o VIP no menu do app. Nunca finja que gerou uma imagem.")
+    : ""}
 
 ${visionLine}
 
@@ -2228,6 +2240,26 @@ function _cloudflareTokens(): string[] {
 function _fluxConfigured(): boolean {
   return Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && _cloudflareTokens().length);
 }
+const _IMAGE_DAILY_LIMIT = 10;
+function _brDay(): string {
+  return new Date(Date.now() - 3 * 3600 * 1000).toISOString().slice(0, 10);
+}
+async function _imageCountToday(username: string): Promise<number> {
+  try {
+    const r = await pool.query(
+      `SELECT COUNT(*)::int AS n FROM image_generations WHERE username=$1 AND day=$2`,
+      [username.toLowerCase(), _brDay()],
+    );
+    return r.rows[0]?.n || 0;
+  } catch { return 0; }
+}
+async function _imageRecord(username: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO image_generations (username, day) VALUES ($1,$2)`,
+    [username.toLowerCase(), _brDay()],
+  ).catch(() => {});
+}
+
 async function _fluxGenerateImage(promptEn: string): Promise<string | null> {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const tokens = _cloudflareTokens();
@@ -2274,6 +2306,7 @@ async function _kuromiGeminiStream(
   maxTokens: number,
   onPartial?: (text: string) => void,
   onImage?: (dataUrl: string) => void,
+  imageUser?: string,
 ): Promise<string> {
   const keys = _googleAiKeys();
   if (!keys.length) throw new Error("No Google AI keys configured");
@@ -2301,7 +2334,7 @@ async function _kuromiGeminiStream(
         },
     });
   }
-  if (_fluxConfigured() && onImage) {
+  if (_fluxConfigured() && onImage && imageUser && _isVipUser(imageUser)) {
     _toolDecls.push({
       name: "gerar_imagem",
       description: "Gera uma imagem com IA (FLUX.2 Klein) e envia no chat. Use quando a pessoa pedir para criar, desenhar, gerar ou imaginar uma imagem, foto, arte ou ilustração. IMPORTANTE: antes de chamar, melhore o pedido da pessoa e escreva o prompt em INGLÊS, detalhado e rico para extrair o melhor do modelo: sujeito, ação, cenário, estilo (ex.: photorealistic, anime, 3D render, digital painting), iluminação, cores, composição e qualidade (ex.: highly detailed, sharp focus). Nunca passe o pedido cru nem em português.",
@@ -2347,8 +2380,14 @@ async function _kuromiGeminiStream(
         for (const call of calls) {
           if (call.functionCall.name === "gerar_imagem") {
             const promptEn = String(call.functionCall.args?.prompt || "").trim();
-            console.log(`[Kuromi Flux] gerando: ${promptEn.slice(0, 140)}`);
+            const usedToday = imageUser ? await _imageCountToday(imageUser) : 0;
+            if (usedToday >= _IMAGE_DAILY_LIMIT) {
+              responses.push({ functionResponse: { name: "gerar_imagem", response: { result: `Limite diário atingido: a pessoa já gerou ${_IMAGE_DAILY_LIMIT} imagens hoje. Avise na personagem, com carinho, que o limite renova amanhã.` } } });
+              continue;
+            }
+            console.log(`[Kuromi Flux] gerando (${usedToday + 1}/${_IMAGE_DAILY_LIMIT} hoje de ${imageUser}): ${promptEn.slice(0, 140)}`);
             const dataUrl = promptEn ? await _fluxGenerateImage(promptEn) : null;
+            if (dataUrl && imageUser) await _imageRecord(imageUser);
             if (dataUrl && onImage) {
               onImage(dataUrl);
               responses.push({ functionResponse: { name: "gerar_imagem", response: { result: "Imagem gerada e enviada ao usuário no chat. Comente brevemente na personagem, sem repetir o prompt." } } });
@@ -2496,6 +2535,7 @@ async function _kuromiMistralCall(
   maxTokens = 1024,
   onPartial?: (text: string) => void,
   onImage?: (dataUrl: string) => void,
+  imageUser?: string,
 ): Promise<string> {
   let system = systemBase;
 
@@ -2510,7 +2550,7 @@ async function _kuromiMistralCall(
   // Se todas as keys falharem, cai para o provedor de reserva (Groq etc.).
   if (_googleAiKeys().length) {
     try {
-      return await _kuromiGeminiStream(system, history, maxTokens, onPartial, onImage);
+      return await _kuromiGeminiStream(system, history, maxTokens, onPartial, onImage, imageUser);
     } catch (e) {
       console.error("[Kuromi Gemini] todas as keys falharam, usando reserva:", e instanceof Error ? e.message.slice(0, 200) : e);
       if (!process.env.GROQ_API_KEY && !process.env.MISTRAL_API_KEY) throw e;
@@ -2709,7 +2749,7 @@ async function sendKuromiGroupResponse(groupId: string, senderUsername: string, 
   try {
     const reply = await _kuromiMistralCall(groupSystem, history, cleanMsg, 512, undefined, (dataUrl) => {
       insertGroupMsg({ group_id: groupId, sender: "kuromi", content: dataUrl, type: "image", caption: "" });
-    });
+    }, senderUsername);
     history.push({ role: "assistant", content: reply });
     _kuromiGroupEmitTyping(groupId, false);
     insertGroupMsg({ group_id: groupId, sender: "kuromi", content: reply, type: "text", caption: "" });
@@ -3043,7 +3083,7 @@ async function sendKuromiDMResponse(toUsername: string, userMessage: string, ima
     const reply = await _kuromiMistralCall(_kuromiSystemPrompt(toUsername), history, userMessage, 1024, undefined, async (dataUrl) => {
       const saved = await saveBase64File(dataUrl, "uploads", "kuromi_img");
       if (saved) _kuromiSaveMediaMsg(toUsername, saved, "image");
-    });
+    }, toUsername);
     history.push({ role: "assistant", content: reply });
     _kuromiEmitTyping(toUsername, false);
     _kuromiSaveMsg(toUsername, reply);
