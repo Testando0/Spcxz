@@ -2250,9 +2250,16 @@ async function _fluxGenerateImage(promptEn: string): Promise<string | null> {
         continue;
       }
       _cfKeyIdx = (_cfKeyIdx + i + 1) % tokens.length;
+      const mime = res.headers.get("content-type")?.split(";")[0] || "image/png";
+      if (mime.includes("json")) {
+        // Workers AI devolve envelope JSON com a imagem em base64.
+        const data: any = await res.json().catch(() => null);
+        const b64 = data?.result?.image || data?.image || "";
+        if (!b64) { console.error("[Kuromi Flux] resposta JSON sem imagem"); continue; }
+        return `data:image/png;base64,${b64}`;
+      }
       const buf = Buffer.from(await res.arrayBuffer());
       if (!buf.length) continue;
-      const mime = res.headers.get("content-type")?.split(";")[0] || "image/png";
       return `data:${mime};base64,${buf.toString("base64")}`;
     } catch (e) {
       console.error("[Kuromi Flux] erro, rotacionando:", e instanceof Error ? e.message.slice(0, 140) : e);
