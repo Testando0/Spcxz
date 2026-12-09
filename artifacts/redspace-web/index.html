@@ -631,7 +631,7 @@ img[src=""]{display:none;}
       </button>
       <h1 style="position:absolute;left:50%;transform:translateX(-50%);font-size:20px;font-weight:800;letter-spacing:-.4px;white-space:nowrap;pointer-events:none;">REDSPACE</h1>
       <div style="display:flex;align-items:center;gap:4px;">
-        <button onclick="openCinemaInvites()" style="position:relative;display:inline-flex;align-items:center;justify-content:center;color:var(--text3);background:none;border:none;cursor:pointer;padding:4px;touch-action:manipulation;" title="Convites Cinema">
+        <button id="cinema-invites-btn" onclick="openCinemaInvites()" style="position:relative;display:none;align-items:center;justify-content:center;color:var(--text3);background:none;border:none;cursor:pointer;padding:4px;touch-action:manipulation;" title="Convites Cinema">
           <svg style="width:24px;height:24px;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M7 4v16M17 4v16M3 8h4m10 0h4M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z"/></svg>
           <span id="cinema-invite-badge" style="display:none;position:absolute;top:-3px;right:-3px;background:var(--red);color:#fff;font-size:9px;font-weight:900;min-width:16px;height:16px;border-radius:8px;align-items:center;justify-content:center;padding:0 3px;"></span>
         </button>
@@ -782,10 +782,10 @@ img[src=""]{display:none;}
   <div class="fab-menu-item" onclick="closeFabMenu();document.getElementById('new-group-modal').style.display='flex'">
     <svg style="width:20px;height:20px;flex-shrink:0;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/></svg> Criar grupo
   </div>
-  <div class="fab-menu-item" onclick="closeFabMenu();openCinema()">
+  <div id="fab-cinema-item" class="fab-menu-item" style="display:none;" onclick="closeFabMenu();openCinema()">
     <svg style="width:20px;height:20px;flex-shrink:0;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M7 4v16M17 4v16M3 8h4m10 0h4M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z"/></svg> Cinema
   </div>
-  <div class="fab-menu-item" onclick="closeFabMenu();openGames()">
+  <div id="fab-games-item" class="fab-menu-item" style="display:none;" onclick="closeFabMenu();openGames()">
     <svg style="width:20px;height:20px;flex-shrink:0;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><rect x="2" y="6" width="20" height="14" rx="4"/><path d="M6 10v4M4 12h4M14.5 12h3M17.5 10v2"/></svg> Jogos
   </div>
   <div style="height:1px;background:var(--border);margin:4px 8px;"></div>
@@ -1722,6 +1722,17 @@ let _lastGrpMsg={who:null,wrap:null,t:0};
 const _GRP_WINDOW=5*60*1000;
 let _myIsVerified=false;
 let _myIsVip=false;
+// Jogos e Cinema são só para VIPs: sem VIP, nem aparecem.
+function _applyVipFeatures(){
+  const vip=!!window._myIsVip;
+  ['fab-cinema-item','fab-games-item'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=vip?'flex':'none';});
+  const inv=document.getElementById('cinema-invites-btn');if(inv)inv.style.display=vip?'inline-flex':'none';
+  if(!vip){
+    const cs=document.getElementById('cinema-screen');if(cs)cs.style.display='none';
+    const crs=document.getElementById('cinema-room-screen');if(crs)crs.style.display='none';
+    const gs=document.getElementById('games-screen');if(gs)gs.classList.remove('open');
+  }
+}
 
 // ====== HELPERS ======
 function escHtml(s){if(!s)return '';return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
@@ -1793,7 +1804,7 @@ function enter(u){
   try{ history.replaceState({s:'home'}, ''); _navCurrent={s:'home'}; }catch(e){}
   // Show admin FAB if verified
   window._myIsVerified=!!u.is_verified;
-  window._myIsVip=!!u.is_vip;
+  window._myIsVip=!!u.is_vip;_applyVipFeatures();
   if(u.is_verified){const fab=document.getElementById('fab-admin-item');if(fab)fab.style.display='flex';}
   loadMyBlockedList();
   fetch(`/chat-wallpapers/${encodeURIComponent(me)}`).then(r=>r.json()).then(d=>{if(d&&d.wallpapers){chatWallpapers=d.wallpapers;localStorage.setItem('chatWallpapers',JSON.stringify(chatWallpapers));}}).catch(()=>{});
@@ -2673,6 +2684,7 @@ function initSocket(){
     // If this is the logged-in user, update their VIP flag and rebuild settings
     if(username===me){
       window._myIsVip=!!is_vip;
+      _applyVipFeatures();
       buildSettings();
       if(is_vip)showToast('🎉 Você agora é VIP! Temas e stickers desbloqueados 💎','success');
     }
@@ -6435,6 +6447,7 @@ function _cinemaFmtTime(s){
 
 // ── Open / Close Cinema ────────────────────────────────────────────
 function openCinema(){
+  if(!window._myIsVip)return;
   _cinemaLoadYTApi();
   const s=document.getElementById('cinema-screen');
   s.style.display='flex';
@@ -7100,6 +7113,7 @@ function copyTextToClipboard(text){
 
 // ── Invites modal ──────────────────────────────────────────────────
 function openCinemaInvites(){
+  if(!window._myIsVip)return;
   document.getElementById('cinema-invites-modal').style.display='flex';
   loadCinemaInvites();
 }
@@ -7239,6 +7253,7 @@ function _initCinemaSocketHandlers(){
   });
 
   socket.on('cinema_invite_received',(data)=>{
+    if(!window._myIsVip)return;
     showToast(`🎬 @${data.from_user} te convidou para o Cinema "${data.room_name}"!`,'info');
     loadCinemaInvites();
   });
@@ -8195,6 +8210,7 @@ const GAME_DEFS=[
 ];
 
 function openGames(){
+  if(!window._myIsVip)return;
   const el=document.getElementById('games-screen');
   el.classList.add('open');
   renderGamesListUI();
@@ -8874,6 +8890,7 @@ function _initGameSocketHandlers(){
     renderGameRoom(data.state,_resolvedPi);
   });
   socket.on('game_invite_received',data=>{
+    if(!window._myIsVip)return;
     const def=GAME_DEFS.find(g=>g.type===data.gameType)||{bigEmoji:'🎮',name:data.gameType};
     showToast('🎮 @'+data.fromUser+' te convidou para jogar '+def.name+'!','info');
     loadGameInvites();

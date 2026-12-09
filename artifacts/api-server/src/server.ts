@@ -906,6 +906,12 @@ let _usersCache: any[] = [];
 
 const getUsers = (): any[] => _usersCache;
 
+// Jogos e Cinema são exclusivos para VIPs (is_vip e não expirado).
+const _isVipUser = (username: string): boolean => {
+  const u = _usersCache.find((x: any) => x.username === String(username || "").toLowerCase());
+  return !!u?.is_vip && (!u.vip_expires_at || new Date(u.vip_expires_at).getTime() > Date.now());
+};
+
 // Write user data to JSON registry (plain text, committed to git) so accounts
 // survive a fresh/empty database — restore source of last resort at startup.
 let _registrySaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -3246,6 +3252,7 @@ io.on("connection", (socket: any) => {
   socket.on("cinema_create", (data: any) => {
     const { username, name, is_public } = data;
     if (!username || !name) return;
+    if (!_isVipUser(username)) { socket.emit("cinema_error", { msg: "O Cinema é exclusivo para VIPs 💎" }); return; }
     const un = username.toLowerCase().trim();
     const now = new Date().toISOString();
     let code = generateRoomCode();
@@ -3273,6 +3280,7 @@ io.on("connection", (socket: any) => {
   socket.on("cinema_join", (data: any) => {
     const { username, code } = data;
     if (!username || !code) return;
+    if (!_isVipUser(username)) { socket.emit("cinema_error", { msg: "O Cinema é exclusivo para VIPs 💎" }); return; }
     const un = username.toLowerCase().trim();
     const roomCode = code.toUpperCase().trim();
     const now = new Date().toISOString();
@@ -3951,6 +3959,7 @@ io.on("connection", (socket: any) => {
   socket.on("game_create", (data: any) => {
     const un = socket.username;
     if (!un) return;
+    if (!_isVipUser(un)) { socket.emit("game_error", { msg: "Os Jogos são exclusivos para VIPs 💎" }); return; }
     const { gameType, roomName } = data;
     if (!['tictactoe', 'connect4', 'rps', 'quiz', 'battleship', 'memory'].includes(gameType)) {
       socket.emit("game_error", { msg: "Tipo de jogo inválido" }); return;
@@ -4052,6 +4061,7 @@ io.on("connection", (socket: any) => {
   socket.on("game_join", (data: any) => {
     const un = socket.username;
     if (!un) return;
+    if (!_isVipUser(un)) { socket.emit("game_error", { msg: "Os Jogos são exclusivos para VIPs 💎" }); return; }
     _gameJoinRoom(socket, data.roomCode, un);
   });
 
