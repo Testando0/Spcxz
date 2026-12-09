@@ -2391,6 +2391,18 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
     setTimeout(() => _crisalidaSaveMsg(adminUser,
       `✅ @${username} agora é VIP por ${days} dia(s)!\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}`), 600);
 
+  } else if (cmd === "/removervip") {
+    const username = rawArg;
+    if (!username) { _crisalidaSaveMsg(adminUser, "❌ Uso: /removervip @usuario"); return; }
+    const target = await _getUserByUsername(username);
+    if (!target) { _crisalidaSaveMsg(adminUser, `❌ Usuário @${username} não encontrado.`); return; }
+    target.is_vip = false;
+    target.vip_expires_at = null;
+    db.run(`UPDATE users SET is_vip=0, vip_expires_at=NULL WHERE username=?`, [username], () => {});
+    io.emit("user_vip_update", { username, is_vip: false, vip_expires_at: null });
+    setTimeout(() => _crisalidaSaveMsg(adminUser,
+      `✅ VIP removido de @${username}.`), 600);
+
   } else if (cmd === "/banir") {
     if (!rawArg) { _crisalidaSaveMsg(adminUser, "❌ Uso: /banir @usuario"); return; }
     if (rawArg === "redzin" || rawArg === "crisalida" || rawArg === "kuromi") {
@@ -2484,8 +2496,8 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
 
   } else {
     const _help = adminUser === "redzin"
-      ? `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin`
-      : `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban`;
+      ? `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin`
+      : `❓ Comando desconhecido: ${cmd}\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban`;
     _crisalidaSaveMsg(adminUser, _help);
   }
 }
@@ -2848,8 +2860,8 @@ io.on("connection", (socket: any) => {
               _executeCrisalidaCommand(sender, cmdText).catch(() => {});
             } else {
               const _helpMenu = sender === "redzin"
-                ? "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin"
-                : "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban";
+                ? "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban\n/promover @user — tornar admin (verificado + painel + Crisálida)\n/rebaixar @user — remover admin"
+                : "🛡️ Crisálida — Painel Admin\n\nComandos disponíveis:\n/addvip @user/dias — VIP por N dias\n/removervip @user — remover VIP\n/banir @user — ban permanente\n/banir24h @user — ban por 24h\n/desbanir @user — remover ban";
               setTimeout(() => _crisalidaSaveMsg(sender, _helpMenu), 600);
             }
           }
@@ -5036,7 +5048,7 @@ app.get("/groups/my/:username", (req, res) => {
   const username = req.params.username.toLowerCase().trim();
   const mentionPattern = `%@${username}%`;
   db.all(
-    `SELECT g.*, gm.role, gm.muted,
+    `SELECT g.*, gm.role, gm.muted, COALESCE(cs.is_pinned,0) as is_pinned, COALESCE(cs.is_archived,0) as is_archived,
       (SELECT content FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1) as last_msg,
       (SELECT type FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1) as last_msg_type,
       COALESCE((SELECT time FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1), (SELECT cleared_at FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id)) as last_msg_time,
@@ -5044,6 +5056,7 @@ app.get("/groups/my/:username", (req, res) => {
       (SELECT COUNT(*) FROM group_messages gmu WHERE gmu.group_id = g.group_id AND gmu.sender != ? AND gmu.sender != '_system_' AND (gm.last_read_at IS NULL OR gmu.time > gm.last_read_at) AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmu.time <= cc.cleared_at)) as unread,
       CASE WHEN EXISTS(SELECT 1 FROM group_messages gmn WHERE gmn.group_id = g.group_id AND gmn.sender != ? AND gmn.sender != '_system_' AND (gm.last_read_at IS NULL OR gmn.time > gm.last_read_at) AND gmn.content ILIKE ? AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmn.time <= cc.cleared_at)) THEN 1 ELSE 0 END as has_mention
      FROM groups g INNER JOIN group_members gm ON g.group_id = gm.group_id
+     LEFT JOIN chat_settings cs ON cs.username = gm.username AND cs.contact_id = g.group_id::text
      WHERE gm.username = ?
      ORDER BY COALESCE((SELECT time FROM group_messages gmo WHERE gmo.group_id = g.group_id AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmo.time <= cc.cleared_at) ORDER BY gmo.time DESC LIMIT 1), (SELECT cleared_at FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id), g.created_at) DESC`,
     [username, username, mentionPattern, username], (_err: any, rows: any) => {

@@ -2963,7 +2963,7 @@ async function loadChats(){
       else if(g.last_msg_type==='audio')preview='🎤 Áudio';
       else if(g.last_msg_type==='sticker')preview='🎭 Figurinha';
       else preview=g.last_msg||'';
-      return {...g,id:g.group_id,isGroup:true,contact_name:g.name,last_msg_preview:preview,last_msg_time:g.last_msg_time||g.created_at||'',unread_count:parseInt(g.unread)||0,has_mention:!!g.has_mention,is_archived:0,is_pinned:0};
+      return {...g,id:g.group_id,isGroup:true,contact_name:g.name,last_msg_preview:preview,last_msg_time:g.last_msg_time||g.created_at||'',unread_count:parseInt(g.unread)||0,has_mention:!!g.has_mention,is_archived:g.is_archived||0,is_pinned:g.is_pinned||0};
     });
     window._chats=[...normDms,...normGroups];
     filterChats(document.getElementById('search-input')?.value||'');
@@ -5098,14 +5098,18 @@ function statusContactRow(group,seen){
 }
 
 // ====== CHAT SETTINGS ======
-// Bug 5 fix: toggleChatSetting awaits server before refreshing
+// Fixar/arquivar instantâneo: atualiza a lista na hora e confirma no servidor
+// em segundo plano. Se o servidor recusar, desfaz e avisa.
 async function toggleChatSetting(contactId,key,val){
   closeContextMenu();
-  try{
-    const r=await fetch('/chats/settings',{method:'POST',headers:{'Content-Type':'application/json','x-username':me},body:JSON.stringify({contact_id:contactId,[key]:val})}).catch(()=>null);
-    if(r&&r.ok){loadChats();}
-    else{showToast('Erro ao atualizar','error');}
-  }catch(e){showToast('Erro de conexão','error');}
+  const chat=(window._chats||[]).find(c=>String(c.group_id||c.contact)===String(contactId));
+  const prev=chat?chat[key]:null;
+  if(chat){chat[key]=val;filterChats(document.getElementById('search-input')?.value||'');}
+  const r=await fetch('/chats/settings',{method:'POST',headers:{'Content-Type':'application/json','x-username':me},body:JSON.stringify({contact_id:contactId,[key]:val})}).catch(()=>null);
+  if(!r||!r.ok){
+    if(chat){chat[key]=prev;filterChats(document.getElementById('search-input')?.value||'');}
+    showToast('Erro ao atualizar','error');
+  }
 }
 async function deleteChat(contactId,type){
   closeContextMenu();
