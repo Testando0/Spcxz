@@ -8187,7 +8187,10 @@ function renderAdminUsers(users){
         ${badge}
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;">
-        ${banActions}
+        <div style="display:flex;gap:6px;align-items:center;">
+          ${banActions}
+          <button class="admin-action-btn" title="Configurações do usuário" aria-label="Configurações de @${escHtml(u.username)}" onclick="adminUserSettings(${_qu})" style="font-size:15px;padding:5px 9px;">⚙️</button>
+        </div>
         <button class="admin-action-btn del" onclick="adminDeleteAccount(${_qu})">Deletar</button>
       </div>
     </div>`;
@@ -8212,6 +8215,29 @@ function _adminDialog(title,msg,confirmLabel,confirmStyle,hasInput){
     m.onclick=(e)=>{if(e.target===m)close(null);};
     if(hasInput)setTimeout(()=>inp.focus(),120);
   });
+}
+
+async function adminUserSettings(target){
+  const choice=await _adminDialog(
+    `⚙️ @${target}`,
+    'Configurações do usuário. Redefinir a senha derruba as sessões abertas e a pessoa entra com a senha nova.',
+    '🔑 Redefinir senha',
+    'linear-gradient(135deg,#4527a0,#311b92)',
+    false
+  );
+  if(!choice)return;
+  const newPassword=await _adminDialog(
+    `🔑 Nova senha de @${target}`,
+    'Digite a nova senha (mínimo 4 caracteres) e passe para o usuário.',
+    'Redefinir senha',
+    'linear-gradient(135deg,#4527a0,#311b92)',
+    true
+  );
+  if(newPassword===null)return;
+  if(!newPassword||newPassword.length<4){showToast('A senha precisa ter pelo menos 4 caracteres','error');return;}
+  const res=await fetch('/admin/reset-password',{method:'POST',headers:{'Content-Type':'application/json','x-username':me},body:JSON.stringify({target,new_password:newPassword})});
+  if(res.ok)showToast(`Senha de @${target} redefinida`,'success');
+  else{const d=await res.json().catch(()=>({}));showToast(d.error||'Erro ao redefinir a senha','error');}
 }
 
 async function adminBan(target,banType){

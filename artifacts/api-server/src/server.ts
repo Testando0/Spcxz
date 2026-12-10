@@ -6305,6 +6305,36 @@ app.post("/admin/ban", requireVerified, (req, res) => {
   });
 });
 
+app.post("/admin/reset-password", requireVerified, async (req, res) => {
+  const { target, new_password } = req.body || {};
+  if (!target || !new_password) return void res.status(400).json({ error: "Usuário e nova senha obrigatórios" });
+  if (String(new_password).length < 4) return void res.status(400).json({ error: "A senha precisa ter pelo menos 4 caracteres" });
+  const adminUser = req.adminUser.username;
+  const un = String(target).toLowerCase().trim();
+  if (un === "kuromi" || un === "crisalida") return void res.status(400).json({ error: "Não é possível redefinir a senha deste usuário" });
+  // Só o dono redefine a senha do dono ou de outro admin.
+  const targetUser = await _getUserByUsername(un);
+  if (!targetUser) return void res.status(404).json({ error: "Usuário não encontrado" });
+  if ((un === "redzin" || targetUser.is_verified) && adminUser !== "redzin" && un !== adminUser) {
+    return void res.status(403).json({ error: "Apenas o redzin pode redefinir a senha de um administrador" });
+  }
+  const hash = await bcrypt.hash(String(new_password), 10);
+  try {
+    await pool.query(`UPDATE users SET password=$1 WHERE username=$2`, [hash, un]);
+  } catch {
+    return void res.status(503).json({ error: "Banco de dados indisponível. Tente novamente." });
+  }
+  targetUser.password = hash;
+  const cached = _usersCache.find((u: any) => u.username === un);
+  if (cached) cached.password = hash;
+  // Derruba sessões abertas: a pessoa entra de novo com a senha nova.
+  if (un !== adminUser && onlineUsers.has(un)) {
+    onlineUsers.get(un)!.forEach((sid) => io.to(sid).emit("force_logout", { reason: "password_reset" }));
+  }
+  console.log(`[admin] senha de @${un} redefinida por @${adminUser}`);
+  res.json({ ok: true });
+});
+
 app.post("/admin/unban", requireVerified, (req, res) => {
   const { target } = req.body;
   if (!target) return void res.status(400).json({ error: "target obrigatório" });
