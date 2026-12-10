@@ -5226,6 +5226,8 @@ app.post("/login", async (req, res) => {
     const ban = await getBanStatus(user.username);
     if (ban) return void res.status(403).json({ error: "banned", ban });
     const { password: _, ...safe } = user;
+    safe.is_vip = _vipActive(user);
+    safe.avatar_frame = _frameOf(user);
     res.json(safe);
   } else res.status(401).json({ error: "Credenciais inválidas" });
 });
