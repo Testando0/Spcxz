@@ -24,7 +24,12 @@
 // Fallback: se o CDN falhar, carrega o cliente servido pela própria API.
 if(typeof io==="undefined"){document.write('<script src="'+(window.__REDSPACE_API_URL__||"")+'/socket.io/socket.io.js"><\/script>');}
 </script>
+<script>
+// Com sessão salva, a tela de login nem aparece (sem flash ao reabrir o app).
+try{if(localStorage.getItem('me'))document.documentElement.classList.add('has-session');}catch(e){}
+</script>
 <style>
+html.has-session #login-screen{display:none!important;}
 :root{
   --bg:#090909;--bg2:#111;--bg3:#1a1a1a;--bg4:#222;
   --red:#e53935;--red2:#ff5252;
@@ -5711,7 +5716,7 @@ async function deleteAccount(){
         localStorage.removeItem('me');localStorage.removeItem('myAvatar');localStorage.removeItem('myDN');
         document.getElementById('delete-account-modal').style.display='none';
         document.getElementById('main-app').style.display='none';
-        document.getElementById('login-screen').style.display='flex';
+        document.documentElement.classList.remove('has-session');document.getElementById('login-screen').style.display='flex';
         document.getElementById('u_auth').value='';document.getElementById('p_auth').value='';
       },800);
     }else{
@@ -5839,7 +5844,7 @@ async function logout(){
   me='';myAvatar='';myDN='';
   localStorage.removeItem('me');localStorage.removeItem('myAvatar');localStorage.removeItem('myDN');
   document.getElementById('main-app').style.display='none';
-  document.getElementById('login-screen').style.display='flex';
+  document.documentElement.classList.remove('has-session');document.getElementById('login-screen').style.display='flex';
   document.getElementById('u_auth').value='';document.getElementById('p_auth').value='';
 }
 
@@ -8114,7 +8119,7 @@ async function submitAppeal(){
 }
 function logoutFromBan(){
   document.getElementById('ban-screen').classList.remove('active');
-  document.getElementById('login-screen').style.display='flex';
+  document.documentElement.classList.remove('has-session');document.getElementById('login-screen').style.display='flex';
   document.getElementById('u_auth').value='';
   document.getElementById('p_auth').value='';
   _bannedUsername='';
@@ -9259,34 +9264,29 @@ window.onload=function(){
   const savedMe=localStorage.getItem('me');
   if(savedMe){
     me=savedMe;myAvatar=localStorage.getItem('myAvatar')||'';myDN=localStorage.getItem('myDN')||savedMe;
-    // Check if user is banned before restoring session
+    // Sessão salva entra na hora, sem esperar o servidor (que pode estar
+    // acordando): nada de ficar parado na tela de login. A checagem de ban
+    // roda em segundo plano e, se estiver banido, sai para a tela de ban.
+    document.getElementById('login-screen').style.display='none';
+    document.getElementById('main-app').style.display='flex';
     fetch(`/ban-status/${encodeURIComponent(me)}`).then(r=>r.json()).then(d=>{
       if(d.banned){
         const u=me;me='';myAvatar='';myDN='';
         localStorage.removeItem('me');localStorage.removeItem('myAvatar');localStorage.removeItem('myDN');
+        document.getElementById('main-app').style.display='none';
         showBanScreen(u,d.ban);
-        return;
       }
-      document.getElementById('login-screen').style.display='none';
-      document.getElementById('main-app').style.display='flex';
-      // Check if user is verified to show admin FAB
-      fetch(`/user/${encodeURIComponent(savedMe)}`).then(r2=>r2.json()).then(u2=>{
-        window._myIsVerified=!!u2.is_verified;
-        window._myIsVip=!!u2.is_vip;
-        _applyVipFeatures();
-        _applyAdminFeatures();
-        buildSettings();
-      }).catch(()=>{});
-      loadMyBlockedList();
-      initSocket();loadChats();loadStories();buildSettings();loadFriendRequests();loadCinemaInvites();
-      autoRefreshTimer=setInterval(()=>{loadChats();loadStories();loadFriendRequests();if(activeChat&&!isGroupChat)refreshActiveUserStatus();},15000);
-    }).catch(()=>{
-      document.getElementById('login-screen').style.display='none';
-      document.getElementById('main-app').style.display='flex';
-      loadMyBlockedList();
-      initSocket();loadChats();loadStories();buildSettings();loadFriendRequests();loadCinemaInvites();
-      autoRefreshTimer=setInterval(()=>{loadChats();loadStories();loadFriendRequests();if(activeChat&&!isGroupChat)refreshActiveUserStatus();},15000);
-    });
+    }).catch(()=>{});
+    fetch(`/user/${encodeURIComponent(savedMe)}`).then(r2=>r2.json()).then(u2=>{
+      window._myIsVerified=!!u2.is_verified;
+      window._myIsVip=!!u2.is_vip;
+      _applyVipFeatures();
+      _applyAdminFeatures();
+      buildSettings();
+    }).catch(()=>{});
+    loadMyBlockedList();
+    initSocket();loadChats();loadStories();buildSettings();loadFriendRequests();loadCinemaInvites();
+    autoRefreshTimer=setInterval(()=>{loadChats();loadStories();loadFriendRequests();if(activeChat&&!isGroupChat)refreshActiveUserStatus();},15000);
   }
   document.addEventListener('keydown',e=>{
     if(e.key==='Escape'){closeContextMenu();closeLightbox();}
