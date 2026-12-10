@@ -653,6 +653,7 @@ const _pgInit = async (): Promise<void> => {
 
     await client.query(`ALTER TABLE group_members ADD COLUMN IF NOT EXISTS last_read_at TEXT DEFAULT NULL`);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS is_vip INTEGER DEFAULT 0`);
+    await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_frame TEXT DEFAULT NULL`);
     await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS vip_expires_at TEXT DEFAULT NULL`);
 
     await client.query(`
@@ -931,6 +932,9 @@ const getUsers = (): any[] => _usersCache;
 // Jogos e Cinema são exclusivos para VIPs (is_vip e não expirado).
 const _vipActive = (u: any): boolean =>
   !!u?.is_vip && (!u.vip_expires_at || new Date(u.vip_expires_at).getTime() > Date.now());
+const AVATAR_FRAMES = ["fogo", "noel", "gatinho", "gelo", "galaxia", "coracoes"];
+const _frameOf = (u: any): string | null =>
+  _vipActive(u) && u?.avatar_frame && AVATAR_FRAMES.includes(u.avatar_frame) ? u.avatar_frame : null;
 const _isVipUser = (username: string): boolean => {
   const u = _usersCache.find((x: any) => x.username === String(username || "").toLowerCase());
   return _vipActive(u);
@@ -5251,7 +5255,7 @@ app.get("/chats/:me", (req, res) => {
             last_msg: "", last_time: clearedAt || "", type: r.type,
             is_archived: r.is_archived || 0, is_pinned: r.is_pinned || 0, unread: 0,
             last_sender: "", last_status: 0,
-            is_ai: u?.is_ai || false, is_verified: u?.is_verified || false,
+            is_ai: u?.is_ai || false, is_verified: u?.is_verified || false, is_vip: _vipActive(u), avatar_frame: _frameOf(u),
           });
         }
         const chat = chats.get(r.contact);
@@ -5437,6 +5441,7 @@ app.get("/user/:u", async (req, res) => {
 
   const { password, ...safe } = user;
   safe.is_vip = _vipActive(user);
+  safe.avatar_frame = _frameOf(user);
   if (safe.is_ai) {
     safe.is_online = true;
   } else if (safe.freeze_last_seen) {
@@ -5464,6 +5469,7 @@ app.get("/users/search", async (req, res) => {
       safe.is_ai = !!r.is_ai;
       safe.is_verified = !!r.is_verified;
       safe.is_vip = _vipActive(r);
+      safe.avatar_frame = _frameOf(r);
       safe.is_online = onlineUsers.has(r.username) && (onlineUsers.get(r.username)?.size || 0) > 0;
       return safe;
     }));
@@ -5472,6 +5478,24 @@ app.get("/users/search", async (req, res) => {
     const users = getUsers().filter((u: any) => u.username.includes(q.toLowerCase().trim()) || (u.display_name || "").toLowerCase().includes(q.toLowerCase().trim()));
     res.json(users.map(({ password, ...safe }: any) => safe));
   }
+});
+
+app.post("/profile/frame", async (req, res) => {
+  const { username, frame } = req.body || {};
+  if (!username) return void res.status(400).json({ error: "username obrigatório" });
+  const un = String(username).toLowerCase().trim();
+  const chosen = frame ? String(frame) : null;
+  if (chosen && !AVATAR_FRAMES.includes(chosen)) return void res.status(400).json({ error: "Moldura inválida" });
+  if (chosen && !_isVipUser(un)) return void res.status(403).json({ error: "Molduras são exclusivas para VIPs 💎" });
+  try {
+    await pool.query(`UPDATE users SET avatar_frame=$1 WHERE username=$2`, [chosen, un]);
+  } catch {
+    return void res.status(503).json({ error: "Banco de dados indisponível. Tente novamente." });
+  }
+  const cached = _usersCache.find((u: any) => u.username === un);
+  if (cached) cached.avatar_frame = chosen;
+  io.emit("user_frame_update", { username: un, avatar_frame: chosen });
+  res.json({ ok: true, avatar_frame: chosen });
 });
 
 app.post("/update-profile", async (req, res) => {
@@ -5796,7 +5820,7 @@ app.get("/groups/:group_id", (req, res) => {
       const users = getUsers();
       const membersWithData = (members || []).map((m: any) => {
         const u = users.find((u: any) => u.username === m.username);
-        return { ...m, display_name: u?.display_name || m.username, avatar: u?.avatar || "", is_online: isUserOnline(m.username), is_ai: u?.is_ai || false, is_verified: u?.is_verified || false };
+        return { ...m, display_name: u?.display_name || m.username, avatar: u?.avatar || "", is_online: isUserOnline(m.username), is_ai: u?.is_ai || false, is_verified: u?.is_verified || false, avatar_frame: _frameOf(u) };
       });
       res.json({ ...group, members: membersWithData });
     });
@@ -6075,7 +6099,7 @@ app.get("/friends/:username", (req, res) => {
         username: fn, display_name: u?.display_name || fn, avatar: u?.avatar || "",
         is_online: isUserOnline(fn), last_seen: u?.last_seen || null,
         is_ai: u?.is_ai || false, is_verified: u?.is_verified || false,
-        is_vip: _vipActive(u), vip_expires_at: u?.vip_expires_at || null,
+        is_vip: _vipActive(u), vip_expires_at: u?.vip_expires_at || null, avatar_frame: _frameOf(u),
       };
     }));
   });

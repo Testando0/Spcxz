@@ -2845,6 +2845,11 @@ function initSocket(){
   });
 
   // Live VIP badge update — update cache and re-render open chat header if needed
+  socket.on('user_frame_update',({username,avatar_frame})=>{
+    _rememberFrame(username,avatar_frame);
+    if(username===me){window._myFrame=avatar_frame||null;buildSettings();}
+    loadChats();
+  });
   socket.on('user_vip_update',({username,is_vip,vip_expires_at})=>{
     // Update chats cache
     if(window._chats){
@@ -3277,6 +3282,7 @@ function chatRow(c){
   return `<div id="row-${id}" style="display:flex;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .15s;position:relative;touch-action:manipulation;" onpointerenter="this.style.background='var(--bg3)'" onpointerleave="this.style.background=''">
     <div style="position:relative;flex-shrink:0;width:54px;height:54px;">
       <div style="width:54px;height:54px;border-radius:50%;overflow:hidden;background:linear-gradient(135deg,#2a2a2a,#1a1a1a);">${avHTML}</div>
+      ${isG?'':_frameOverlayHTML(c.avatar_frame)}
       ${onlineDot}
     </div>
     <div style="flex:1;overflow:hidden;">
@@ -4188,7 +4194,7 @@ function addGroupMsg(msg,skipScroll=false){
     avWrap.className='group-msg-avatar';
     const memberData=currentGroupData?.members?.find(m=>m.username===msg.sender);
     const avSrc=msg.sender_avatar||memberData?.avatar||_groupMemberCache[msg.sender]?.avatar||'';
-    avWrap.innerHTML=makeAvatarHTML(avSrc,30);
+    avWrap.style.position='relative';avWrap.innerHTML=makeAvatarHTML(avSrc,30)+_frameOverlayHTML(memberData?.avatar_frame||window._frameCache[msg.sender]);
     avWrap.onclick=()=>{openProfileByUsername(msg.sender);};
     row.appendChild(avWrap);
 
@@ -5132,7 +5138,7 @@ async function buildFriendsTab(){
     tab.innerHTML=friends.map((f,i)=>{
       const un=escHtml(f.username||f);
       const dn=escHtml(f.display_name||f.username||f);
-      const av=makeAvatarHTML(f.avatar||'',48,'border:2px solid var(--border);');
+      const av='<div style="position:relative;flex-shrink:0;width:48px;height:48px;">'+makeAvatarHTML(f.avatar||'',48,'border:2px solid var(--border);')+_frameOverlayHTML(f.avatar_frame)+'</div>';
       const vBadge=(f.is_verified||f.is_ai)?verifiedBadgeHTML():'';
       const fVipBadge=f.is_vip?vipBadgeHTML():'';
       return `<div class="friends-row" style="animation:mi .18s ease both;animation-delay:${i*0.04}s">
@@ -5322,6 +5328,7 @@ function buildSettings(){
       <div style="width:120px;height:120px;border-radius:50%;overflow:hidden;border:3px solid rgba(var(--red-rgb),.35);box-shadow:0 8px 32px rgba(0,0,0,.5);background:var(--bg3);">
         <img id="my-avatar-img" src="${escHtml(mediaUrl(myAvatar))}" style="width:100%;height:100%;object-fit:cover;display:block;" onerror="this.style.display='none'">
       </div>
+      ${_frameOverlayHTML(window._myFrame)}
       <button onclick="document.getElementById('avatar_file').click()" style="position:absolute;bottom:2px;right:2px;width:34px;height:34px;background:var(--red);border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;border:2.5px solid var(--bg);box-shadow:0 2px 10px rgba(var(--red-rgb),.5);touch-action:manipulation;">
         <svg style="width:16px;height:16px;color:#fff;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><circle cx="12" cy="13" r="3"/></svg>
       </button>
@@ -5363,6 +5370,8 @@ function buildSettings(){
   </div>
 
   ${_buildThemeSectionHTML()}
+
+  ${_buildFrameSectionHTML()}
 
   <!-- SEÇÃO: NOTIFICAÇÕES -->
   <div style="margin:0 14px 14px;" id="notif-settings-section">
@@ -5759,6 +5768,9 @@ function _openProfileModalData(u,targetUsername){
   const profFb=document.getElementById('prof_avatar_fallback');
   if(u.avatar&&!isBlocked){profImg.style.display='block';if(profFb)profFb.style.display='none';profImg.onload=()=>{profImg.style.display='block';if(profFb)profFb.style.display='none';};profImg.onerror=()=>{profImg.style.display='none';if(profFb){profFb.style.display='flex';profFb.innerHTML=avatarFallbackSVG(130);}};profImg.src=mediaUrl(u.avatar);}
   else{profImg.style.display='none';if(profFb){profFb.style.display='flex';profFb.innerHTML=avatarFallbackSVG(130);}}
+  _rememberFrame(targetUsername,u.avatar_frame);
+  const _profWrap=profImg.parentElement;
+  if(_profWrap){_profWrap.style.position='relative';let _fo=_profWrap.querySelector('.frame-overlay');if(_fo)_fo.remove();if(u.avatar_frame&&!isBlocked){const _fi=document.createElement('img');_fi.className='frame-overlay';_fi.src='frames/'+u.avatar_frame+'.webp';_fi.style.cssText='position:absolute;left:-23%;top:-23%;width:146%;height:146%;pointer-events:none;z-index:2;';_profWrap.appendChild(_fi);}}
   document.getElementById('prof_dn').textContent=u.display_name||u.username;
   document.getElementById('prof_un').textContent='@'+targetUsername;
   document.getElementById('prof_bio').textContent=isBlocked?'':u.bio||'Sem bio';
@@ -5863,6 +5875,54 @@ function setAvatarSrc(imgEl,src,size=42){
   imgEl.onerror=()=>{imgEl.style.display='none';const fb=imgEl.parentElement?.querySelector('.av-fb');if(fb)fb.style.display='flex';};
   imgEl.src=mediaUrl(src);
 }
+const AVATAR_FRAMES=[
+  {id:'fogo',name:'Círculo de Fogo',emoji:'🔥'},
+  {id:'noel',name:'Papai Noel',emoji:'🎅'},
+  {id:'gatinho',name:'Gatinho',emoji:'🐱'},
+  {id:'gelo',name:'Gelo',emoji:'❄️'},
+  {id:'galaxia',name:'Galáxia',emoji:'🌌'},
+  {id:'coracoes',name:'Corações',emoji:'💖'},
+];
+window._frameCache=window._frameCache||{};
+function _rememberFrame(username,frame){if(username)window._frameCache[username]=frame||null;}
+function _frameOverlayHTML(frame){
+  if(!frame||!AVATAR_FRAMES.some(f=>f.id===frame))return '';
+  return `<img src="frames/${frame}.webp" alt="" draggable="false" style="position:absolute;left:-23%;top:-23%;width:146%;height:146%;pointer-events:none;z-index:2;">`;
+}
+function _buildFrameSectionHTML(){
+  const cur=window._myFrame||'';
+  const locked=!window._myIsVip;
+  const card=(id,name,emoji)=>{
+    const active=cur===id;
+    const onclick=locked?"showToast('Molduras são exclusivas para VIPs 💎','error')":`applyFrame('${id}')`;
+    const visual=id
+      ?`<div style="position:relative;width:54px;height:54px;margin:0 auto;"><div style="width:54px;height:54px;border-radius:50%;overflow:hidden;background:var(--bg3);">${makeAvatarHTML(myAvatar,54)}</div>${_frameOverlayHTML(id)}</div>`
+      :`<div style="width:54px;height:54px;margin:0 auto;border-radius:50%;overflow:hidden;background:var(--bg3);">${makeAvatarHTML(myAvatar,54)}</div>`;
+    return `<div class="theme-card${active?' active':''}" onclick="${onclick}" title="${name}" style="padding-top:16px;">
+      ${visual}<span class="theme-card-name">${emoji} ${name}</span></div>`;
+  };
+  return `<div style="margin:0 14px 14px;">
+    <p style="font-size:11px;font-weight:800;color:var(--text3);letter-spacing:2px;text-transform:uppercase;padding:0 6px 10px;">Molduras ${locked?'🔒':''}</p>
+    <div style="background:var(--bg2);border-radius:20px;border:1px solid var(--border);overflow:hidden;padding:16px 12px 14px;">
+      <p style="font-size:10px;font-weight:800;color:var(--text3);padding:0 2px 10px;letter-spacing:1.5px;text-transform:uppercase;">${locked?'Só para VIPs':'Exclusivo VIP 💎'}</p>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">
+        ${card('','Nenhuma','🚫')}${AVATAR_FRAMES.map(f=>card(f.id,f.name,f.emoji)).join('')}
+      </div>
+    </div>
+  </div>`;
+}
+async function applyFrame(id){
+  const res=await fetch('/profile/frame',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:me,frame:id||null})}).catch(()=>null);
+  if(res&&res.ok){
+    window._myFrame=id||null;_rememberFrame(me,window._myFrame);
+    buildSettings();loadChats();
+    showToast(id?'Moldura aplicada! ✨':'Moldura removida','success');
+  }else{
+    const d=res?await res.json().catch(()=>({})):{};
+    showToast(d.error||'Erro ao aplicar a moldura','error');
+  }
+}
+
 function makeAvatarHTML(src,size=42,extraStyle=''){
   const s=`width:${size}px;height:${size}px;border-radius:50%;object-fit:cover;display:block;${extraStyle}`;
   const fbS=`width:${size}px;height:${size}px;border-radius:50%;background:linear-gradient(135deg,#2a2a2a,#1a1a1a);display:${src?'none':'flex'};align-items:center;justify-content:center;flex-shrink:0;`;
@@ -6147,7 +6207,7 @@ async function showStoryViewers(){
       const didLike=liked.includes(v.username);
       const reply=v.reply||'';
       const isEmojiOnly=reply&&[...reply].length<=2&&/\p{Emoji}/u.test(reply);
-      const av=makeAvatarHTML(v.avatar||'',44,'border:2px solid var(--border);');
+      const av='<div style="position:relative;flex-shrink:0;width:44px;height:44px;">'+makeAvatarHTML(v.avatar||'',44,'border:2px solid var(--border);')+_frameOverlayHTML(v.avatar_frame)+'</div>';
       const reactionBadge=didLike&&!reply?`<span style="font-size:20px;line-height:1;margin-left:auto;flex-shrink:0;">❤️</span>`:
         (reply&&isEmojiOnly?`<span style="font-size:24px;line-height:1;margin-left:auto;flex-shrink:0;">${escHtml(reply)}</span>`:'');
       const replyText=reply&&!isEmojiOnly?`<p style="font-size:12px;color:var(--text3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px;">"${escHtml(reply)}"</p>`:'';
@@ -9280,6 +9340,7 @@ window.onload=function(){
     fetch(`/user/${encodeURIComponent(savedMe)}`).then(r2=>r2.json()).then(u2=>{
       window._myIsVerified=!!u2.is_verified;
       window._myIsVip=!!u2.is_vip;
+      window._myFrame=u2.avatar_frame||null;_rememberFrame(savedMe,window._myFrame);
       _applyVipFeatures();
       _applyAdminFeatures();
       buildSettings();
