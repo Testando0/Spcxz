@@ -931,7 +931,7 @@ const getUsers = (): any[] => _usersCache;
 
 // Jogos e Cinema são exclusivos para VIPs (is_vip e não expirado).
 const _vipActive = (u: any): boolean =>
-  !!u?.is_vip && (!u.vip_expires_at || new Date(u.vip_expires_at).getTime() > Date.now());
+  !!u?.is_vip && !!u.vip_expires_at && new Date(u.vip_expires_at).getTime() > Date.now();
 const AVATAR_FRAMES = ["fogo", "gatinho", "gelo", "galaxia", "coracoes"];
 const _frameOf = (u: any): string | null =>
   _vipActive(u) && u?.avatar_frame && AVATAR_FRAMES.includes(u.avatar_frame) ? u.avatar_frame : null;
@@ -3258,6 +3258,11 @@ io.on("connection", (socket: any) => {
   socket.on("send_msg", async (data: any) => {
     if (!data.s || !data.r || !data.c) return;
     const sender = data.s.toLowerCase().trim(), recipient = data.r.toLowerCase().trim();
+    // Stickers Diamond são só para VIP ativo (trava no servidor).
+    if (typeof data.c === "string" && data.c.startsWith("💎:") && !_isVipUser(sender)) {
+      socket.emit("msg_error", { reason: "vip_only", recipient });
+      return;
+    }
     // A block must work in both directions: neither side can send a DM
     // while the block exists, just like WhatsApp.
     const blkRes = await pool.query(
@@ -4243,6 +4248,10 @@ io.on("connection", (socket: any) => {
 
   socket.on("send_group_msg", (data: any) => {
     if (!data.group_id || !data.sender || !data.content) return;
+    if (typeof data.content === "string" && data.content.startsWith("💎:") && !_isVipUser(String(data.sender).toLowerCase().trim())) {
+      socket.emit("msg_error", { reason: "vip_only", group_id: data.group_id });
+      return;
+    }
     const msgText = typeof data.content === "string" ? data.content.trim() : "";
 
     // Detect Kuromi commands (/play, /ban, etc.)
@@ -5494,7 +5503,7 @@ app.get("/users/search", async (req, res) => {
   } catch {
     // Fallback para cache se o banco falhar
     const users = getUsers().filter((u: any) => u.username.includes(q.toLowerCase().trim()) || (u.display_name || "").toLowerCase().includes(q.toLowerCase().trim()));
-    res.json(users.map(({ password, ...safe }: any) => safe));
+    res.json(users.map(({ password, ...safe }: any) => { safe.is_vip = _vipActive(safe); safe.avatar_frame = _frameOf(safe); return safe; }));
   }
 });
 
@@ -5541,6 +5550,8 @@ app.post("/update-profile", async (req, res) => {
     return void res.status(503).json({ error: "Banco de dados indisponível. Tente novamente." });
   }
   const { password, ...safe } = _usersCache[idx];
+  safe.is_vip = _vipActive(_usersCache[idx]);
+  safe.avatar_frame = _frameOf(_usersCache[idx]);
   res.json({ ok: true, user: safe });
 });
 
