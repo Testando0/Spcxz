@@ -932,7 +932,7 @@ const getUsers = (): any[] => _usersCache;
 // Jogos e Cinema são exclusivos para VIPs (is_vip e não expirado).
 const _vipActive = (u: any): boolean =>
   !!u?.is_vip && (!u.vip_expires_at || new Date(u.vip_expires_at).getTime() > Date.now());
-const AVATAR_FRAMES = ["fogo", "noel", "gatinho", "gelo", "galaxia", "coracoes"];
+const AVATAR_FRAMES = ["fogo", "gatinho", "gelo", "galaxia", "coracoes"];
 const _frameOf = (u: any): string | null =>
   _vipActive(u) && u?.avatar_frame && AVATAR_FRAMES.includes(u.avatar_frame) ? u.avatar_frame : null;
 const _isVipUser = (username: string): boolean => {

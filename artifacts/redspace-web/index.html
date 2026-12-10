@@ -5879,7 +5879,6 @@ function setAvatarSrc(imgEl,src,size=42){
 }
 const AVATAR_FRAMES=[
   {id:'fogo',name:'Círculo de Fogo',emoji:'🔥'},
-  {id:'noel',name:'Papai Noel',emoji:'🎅'},
   {id:'gatinho',name:'Gatinho',emoji:'🐱'},
   {id:'gelo',name:'Gelo',emoji:'❄️'},
   {id:'galaxia',name:'Galáxia',emoji:'🌌'},
@@ -5889,10 +5888,8 @@ window._frameCache=window._frameCache||{};
 function _rememberFrame(username,frame){if(username)window._frameCache[username]=frame||null;}
 function _frameOverlayHTML(frame){
   if(!frame||!AVATAR_FRAMES.some(f=>f.id===frame))return '';
-  // Anéis bem abertos (não cobrem a foto); chapéu e gatinho menores e encaixados.
-  const pos=frame==='noel'?'left:-28%;top:-42%;width:156%;height:156%'
-    :frame==='gatinho'?'left:-33%;top:-33%;width:166%;height:166%'
-    :'left:-40%;top:-40%;width:180%;height:180%';
+  // Moldura fina começando exatamente na linha do círculo, só pra fora.
+  const pos='left:-12%;top:-12%;width:124%;height:124%';
   return `<img src="frames/${frame}.webp" alt="" draggable="false" style="position:absolute;${pos};pointer-events:none;z-index:2;">`;
 }
 function _buildFrameSectionHTML(){
