@@ -2654,6 +2654,22 @@ async function _kuromiReadImageAsDataUrl(filePath: string): Promise<string | nul
     ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
     ".gif": "image/gif", ".webp": "image/webp",
   };
+  // Foto nova fica no Cloudinary (URL https): baixa só do nosso cloud,
+  // com trava anti-SSRF (host exato, extensão de imagem, tamanho e timeout).
+  if (filePath.startsWith("https://")) {
+    try {
+      const url = new URL(filePath);
+      const cloud = process.env.CLOUDINARY_CLOUD_NAME || "";
+      const ext = path.extname(url.pathname).toLowerCase();
+      if (url.hostname !== "res.cloudinary.com" || !cloud ||
+          !url.pathname.startsWith(`/${cloud}/`) || !ALLOWED_EXTS.has(ext)) return null;
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!res.ok) return null;
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (!buf.length || buf.length > 10 * 1024 * 1024) return null;
+      return `data:${mimeMap[ext]};base64,${buf.toString("base64")}`;
+    } catch { return null; }
+  }
   // Reject anything that doesn't start with an allowed prefix
   if (!ALLOWED_PREFIXES.some((pfx) => filePath.startsWith(pfx))) return null;
   const ext = path.extname(filePath).toLowerCase();
