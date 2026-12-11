@@ -2896,7 +2896,7 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
     const target = await _getUserByUsername(username);
     if (!target) { _crisalidaSaveMsg(adminUser, `❌ Usuário @${username} não encontrado.`); return; }
     const expires = await _grantVipDays(username, days);
-    _kuromiSaveMsg(username, `💎 Você ganhou VIP por ${days} dia(s)!\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos, os stickers Diamond e gerar imagens comigo (10 por dia)!`);
+    _kuromiSaveMsg(username, `💎 Você ganhou VIP por ${days} dia(s)!\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos, os stickers Diamond, as molduras animadas na foto de perfil e gerar imagens comigo (10 por dia)!`);
     setTimeout(() => _crisalidaSaveMsg(adminUser,
       `✅ @${username} agora é VIP por ${days} dia(s)!\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}`), 600);
 
@@ -6745,7 +6745,7 @@ app.post("/api/vip/checkout", async (req: any, res: any) => {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.token}` },
       body: JSON.stringify({
-        items: [{ id: "redspace-vip", title: `Redspace VIP — ${cfg.days} dias`, description: "Cinema, Jogos, stickers Diamond, /play e gerar imagens com a Kuromi (10/dia)", quantity: 1, currency_id: "BRL", unit_price: cfg.price }],
+        items: [{ id: "redspace-vip", title: `Redspace VIP — ${cfg.days} dias`, description: "Cinema, Jogos, stickers Diamond, molduras animadas de perfil, /play e gerar imagens com a Kuromi (10/dia)", quantity: 1, currency_id: "BRL", unit_price: cfg.price }],
         external_reference: `vip:${username}:${cfg.days}`,
         notification_url: "https://redspace-api.onrender.com/api/mp/webhook",
         back_urls: { success: "https://redspace-api.onrender.com/api/vip/retorno", failure: "https://redspace-api.onrender.com/api/vip/retorno", pending: "https://redspace-api.onrender.com/api/vip/retorno" },
@@ -6795,7 +6795,7 @@ app.post("/api/mp/webhook", async (req: any, res: any) => {
       [String(paymentId), username, pay.transaction_amount || null, pay.status]).catch(() => null);
     if (!ins || ins.rowCount === 0) return; // já processado
     const expires = await _grantVipDays(username, days);
-    _kuromiSaveMsg(username, `💎 Pagamento aprovado! Você agora é VIP por ${days} dias.\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos e os stickers Diamond!`);
+    _kuromiSaveMsg(username, `💎 Pagamento aprovado! Você agora é VIP por ${days} dias.\nExpira em: ${new Date(expires).toLocaleString("pt-BR")}\nAproveite o Cinema, os Jogos, os stickers Diamond, as molduras animadas na foto de perfil, o /play e gerar imagens comigo (10 por dia)!`);
     console.log(`[mp] VIP ativado para ${username} (${days} dias, pagamento ${paymentId})`);
   } catch (e) { console.error("[mp] webhook error", e); }
 });
