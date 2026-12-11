@@ -912,7 +912,7 @@ img[src=""]{display:none;}
 </div>
 
 <!-- Game Invite Friend Modal -->
-<div id="game-invite-modal" style="position:fixed;inset:0;z-index:5500;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;" onclick="if(event.target===this)this.style.display='none'">
+<div id="game-invite-modal" style="position:fixed;inset:0;z-index:5500;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;" onclick="if(event.target===this){this.style.display='none';resumeStoryProgress();}">
   <div style="background:var(--bg2);border-radius:24px 24px 0 0;padding:20px 16px 40px;width:100%;max-width:480px;max-height:75vh;overflow-y:auto;box-sizing:border-box;">
     <div style="width:40px;height:4px;background:var(--border);border-radius:2px;margin:0 auto 16px;"></div>
     <div style="font-size:17px;font-weight:900;margin-bottom:16px;">Convidar amigo para jogar</div>
@@ -1526,7 +1526,7 @@ img[src=""]{display:none;}
         </div>
       </div>
     </div>
-    <div style="flex:1;position:relative;" onclick="handleStoryClick(event)">
+    <div style="flex:1;position:relative;" onclick="handleStoryClick(event)" onpointerdown="storyHoldStart(event)" onpointerup="storyHoldEnd()" onpointerleave="storyHoldEnd()" onpointercancel="storyHoldEnd()">
        <img id="story-img" class="hidden" style="width:100%;height:100%;object-fit:contain;position:absolute;inset:0;" draggable="false" oncontextmenu="return false" ondragstart="return false">
        <video id="story-vid" class="hidden" style="width:100%;height:100%;object-fit:contain;position:absolute;inset:0;" playsinline oncontextmenu="return false" ondragstart="return false"></video>
       <div id="story-text-container" class="hidden" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:40px;font-size:28px;font-weight:900;color:#fff;text-align:center;line-height:1.3;word-break:break-word;"></div>
@@ -1568,7 +1568,7 @@ img[src=""]{display:none;}
     <div style="width:40px;height:4px;background:var(--border);border-radius:2px;margin:0 auto 16px;flex-shrink:0;"></div>
     <h3 style="font-size:18px;font-weight:900;margin-bottom:16px;flex-shrink:0;">Visualizações</h3>
     <div id="sv-list" style="overflow-y:auto;flex:1;"></div>
-    <button onclick="document.getElementById('story-viewers-modal').style.display='none'" style="margin-top:16px;padding:14px;border-radius:16px;background:var(--bg3);border:1px solid var(--border);color:var(--text);font-weight:800;cursor:pointer;touch-action:manipulation;flex-shrink:0;">Fechar</button>
+    <button onclick="document.getElementById('story-viewers-modal').style.display='none';resumeStoryProgress();" style="margin-top:16px;padding:14px;border-radius:16px;background:var(--bg3);border:1px solid var(--border);color:var(--text);font-weight:800;cursor:pointer;touch-action:manipulation;flex-shrink:0;">Fechar</button>
   </div>
 </div>
 
@@ -6222,13 +6222,17 @@ function startStoryProgress(duration){
   storyProgressPaused=false;
   const bar=document.getElementById('bar-'+storyIndex);
   if(bar){bar.style.transition='none';bar.style.width='0%';}
-  if(storyReplyEditing)return;
+  if(storyReplyEditing){storyProgressPaused=true;return;}
   storyProgressStartedAt=performance.now();
   if(bar){bar.style.transition=`width ${duration}ms linear`;bar.style.width='100%';}
   storyTimer=setTimeout(()=>nextStory(),duration);
 }
+let _storyHoldAt=0,_storyHeld=false;
+function storyHoldStart(e){_storyHoldAt=Date.now();_storyHeld=true;pauseStoryProgress();}
+function storyHoldEnd(){if(!_storyHeld)return;_storyHeld=false;resumeStoryProgress();}
 function pauseStoryProgress(){
   storyReplyEditing=true;
+  const _v=document.getElementById('story-vid');if(_v&&!_v.classList.contains('hidden'))_v.pause();
   if(!storyProgressReady||storyProgressPaused)return;
   const elapsed=Math.max(0,performance.now()-storyProgressStartedAt);
   storyProgressRemaining=Math.max(0,storyProgressRemaining-elapsed);
@@ -6246,6 +6250,7 @@ function pauseStoryProgress(){
 }
 function resumeStoryProgress(){
   storyReplyEditing=false;
+  const _v=document.getElementById('story-vid');if(_v&&!_v.classList.contains('hidden'))_v.play().catch(()=>{});
   if(!storyProgressReady||!storyProgressPaused)return;
   storyProgressPaused=false;
   const remaining=storyProgressRemaining;
@@ -6256,6 +6261,7 @@ function resumeStoryProgress(){
   storyTimer=setTimeout(()=>nextStory(),remaining);
 }
 function handleStoryClick(e){
+  if(Date.now()-_storyHoldAt>250)return;
   const w=window.innerWidth;
   if(e.clientX<w/3)previousStory();else nextStory();
 }
@@ -6373,6 +6379,7 @@ function sendStoryReplyEmoji(emoji){
     .catch(()=>resumeStoryProgress());
 }
 async function showStoryViewers(){
+  pauseStoryProgress();
   const group=activeStories[storyGroupIndex];
   const story=group?.stories[storyIndex];
   if(!story)return;
