@@ -5290,14 +5290,14 @@ app.get("/search-messages", async (req: any, res) => {
     const mem = await pool.query(`SELECT 1 FROM group_members WHERE group_id=$1 AND username=$2`, [req.query.group_id, me]).catch(() => ({ rows: [] as any[] }));
     if (!mem.rows.length) return void res.status(403).json([]);
     const r = await pool.query(
-      `SELECT id, sender, content AS text, time FROM group_messages WHERE group_id=$1 AND type='text' AND content ILIKE $2 ORDER BY time DESC LIMIT 50`,
+      `SELECT id, sender, content AS text, time FROM group_messages WHERE group_id=$1 AND content ILIKE $2 AND content NOT LIKE 'data:%' ORDER BY time DESC LIMIT 50`,
       [req.query.group_id, like]).catch(() => ({ rows: [] as any[] }));
     return void res.json(r.rows);
   }
   const other = String(req.query.other || "").toLowerCase().trim();
   if (!other) return void res.json([]);
   const r = await pool.query(
-    `SELECT id, s AS sender, c AS text, time FROM messages WHERE type='text' AND c ILIKE $1 AND ((s=$2 AND r=$3) OR (s=$3 AND r=$2)) ORDER BY time DESC LIMIT 50`,
+    `SELECT id, s AS sender, c AS text, time FROM messages WHERE c ILIKE $1 AND c NOT LIKE 'data:%' AND ((s=$2 AND r=$3) OR (s=$3 AND r=$2)) ORDER BY time DESC LIMIT 50`,
     [like, me, other]).catch(() => ({ rows: [] as any[] }));
   res.json(r.rows);
 });

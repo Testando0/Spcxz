@@ -5102,7 +5102,15 @@ function runMsgSearch(q){
   _searchTimer=setTimeout(async()=>{
     const url=isGroupChat?`/search-messages?q=${encodeURIComponent(q)}&group_id=${encodeURIComponent(currentGroupId)}`:`/search-messages?q=${encodeURIComponent(q)}&other=${encodeURIComponent(activeChat)}`;
     const r=await fetch(url).catch(()=>null);
-    const rows=r&&r.ok?await r.json():[];
+    let rows=r&&r.ok?await r.json():[];
+    if(!rows.length){
+      // Reserva: procura nas mensagens já carregadas na tela
+      const ql=q.trim().toLowerCase();
+      rows=[...document.querySelectorAll('#msg-container .msg-bubble p')]
+        .filter(p=>p.textContent.toLowerCase().includes(ql))
+        .map(p=>({id:(p.closest('[id^="msg-"]')?.id||'').replace('msg-',''),sender:'',text:p.textContent,time:Date.now()}))
+        .filter(m=>m.id).reverse();
+    }
     if(!rows.length){box.innerHTML='<p style="color:var(--text3);text-align:center;padding:30px;">Nenhuma mensagem encontrada</p>';return;}
     box.innerHTML=rows.map(m=>`<div onclick="jumpToMsg(${m.id})" style="padding:12px 14px;border-bottom:1px solid var(--border);cursor:pointer;">
       <div style="font-size:12px;font-weight:800;color:var(--red);">${escHtml(m.sender===me?'Você':m.sender)} · ${new Date(m.time).toLocaleDateString('pt-BR')}</div>
