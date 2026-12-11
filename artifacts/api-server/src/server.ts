@@ -562,6 +562,8 @@ const _pgInit = async (): Promise<void> => {
     await client.query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0`);
     await client.query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0`);
     await client.query(`ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0`);
+    await client.query(`ALTER TABLE groups ADD COLUMN IF NOT EXISTS antilink INTEGER DEFAULT 0`);
+    await client.query(`ALTER TABLE groups ADD COLUMN IF NOT EXISTS soadm INTEGER DEFAULT 0`);
     await client.query(`ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS file_name TEXT DEFAULT ''`);
     await client.query(`
       CREATE TABLE IF NOT EXISTS poll_votes (
@@ -1816,6 +1818,43 @@ async function processKuromiGroupCommand(
           broadcastGroupStatus(1);
           kuroSend("🔒 Grupo fechado! Apenas admins podem enviar mensagens agora.");
         });
+      });
+
+    } else if (cmd === "/antilink" || cmd === "/soadm") {
+      const col = cmd === "/antilink" ? "antilink" : "soadm";
+      checkAdmin((isAdmin) => {
+        if (!isAdmin) { kuroSend(`❌ Apenas admins podem usar ${cmd}.`); return; }
+        db.get(`SELECT ${col} AS v FROM groups WHERE group_id = ?`, [groupId], (_e: any, g: any) => {
+          const novo = g && g.v ? 0 : 1;
+          db.run(`UPDATE groups SET ${col} = ? WHERE group_id = ?`, [novo, groupId], (err: any) => {
+            if (err) { kuroSend("❌ Erro ao alterar."); return; }
+            if (col === "antilink") kuroSend(novo ? "🔗🚫 Antilink ativado! Quem não for admin e enviar link será removido 😝" : "🔗 Antilink desativado. Links liberados.");
+            else kuroSend(novo ? "👑 Só admins podem usar a Kuromi neste grupo agora." : "🌸 Kuromi liberada para todos no grupo.");
+          });
+        });
+      });
+
+    } else if (cmd === "/mute" || cmd === "/desmute") {
+      checkAdmin((isAdmin) => {
+        if (!isAdmin) { kuroSend(`❌ Apenas admins podem usar ${cmd}.`); return; }
+        const argTarget = (parts[1] || "").replace(/^@/, "").toLowerCase().trim();
+        const apply = (target: string | null) => {
+          if (!target) { kuroSend(`❌ Uso: ${cmd} @usuario (ou responda a mensagem da pessoa)`); return; }
+          if (target === "kuromi") { kuroSend("🤖 Não dá pra mutar a Kuromi IA."); return; }
+          db.get(`SELECT role FROM group_members WHERE group_id = ? AND username = ?`, [groupId, target], (_e: any, tm: any) => {
+            if (!tm) { kuroSend(`❌ @${target} não está neste grupo.`); return; }
+            if (tm.role === "admin") { kuroSend("⚠️ Não é possível mutar um admin."); return; }
+            const muted = cmd === "/mute" ? 1 : 0;
+            db.run(`UPDATE group_members SET muted = ? WHERE group_id = ? AND username = ?`, [muted, groupId, target], (err: any) => {
+              if (err) { kuroSend("❌ Erro ao alterar."); return; }
+              db.all(`SELECT username FROM group_members WHERE group_id = ?`, [groupId], (_e2: any, members: any[]) => {
+                (members || []).forEach((m: any) => { if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("group_muted", { group_id: groupId, username: target, muted })); });
+              });
+              kuroSend(muted ? `🔇 @${target} foi mutado e não pode enviar mensagens.` : `🔊 @${target} foi desmutado e já pode falar.`);
+            });
+          });
+        };
+        if (argTarget) apply(argTarget); else getTargetFromReply(apply);
       });
 
     } else if (cmd === "/fotogp") {
@@ -4365,14 +4404,18 @@ io.on("connection", (socket: any) => {
 
     // Detect Kuromi commands (/play, /ban, etc.)
     const isKuromiCmd = msgText.startsWith("/");
+    const _kuromiAllowed = (cb: (ok: boolean) => void) => {
+      db.get(`SELECT soadm FROM groups WHERE group_id = ?`, [data.group_id], (_e: any, g: any) => {
+        if (!g || !g.soadm) { cb(true); return; }
+        db.get(`SELECT role FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], (_e2: any, m: any) => cb(!!(m && m.role === "admin")));
+      });
+    };
     if (isKuromiCmd) {
       db.get(
         `SELECT username FROM group_members WHERE group_id = ? AND username = 'kuromi'`,
         [data.group_id],
         (_ekc: any, kuromiMember: any) => {
-          if (kuromiMember) {
-            processKuromiGroupCommand(msgText, data.group_id, data.sender, data.reply_to || null);
-          }
+          if (kuromiMember) _kuromiAllowed((ok) => { if (ok) processKuromiGroupCommand(msgText, data.group_id, data.sender, data.reply_to || null); });
         }
       );
     }
@@ -4396,7 +4439,7 @@ io.on("connection", (socket: any) => {
         `SELECT username FROM group_members WHERE group_id = ? AND username = 'kuromi'`,
         [data.group_id],
         (_ekm: any, kuromiMember: any) => {
-          if (kuromiMember) {
+          if (kuromiMember) _kuromiAllowed((ok) => { if (!ok) return;
             if (data.type === "image" && _kuromiImagePathPromise) {
               // Wait for the exact saved path delivered by the onMediaSaved callback
               _kuromiImagePathPromise.then((imgPath: string) => {
@@ -4405,21 +4448,35 @@ io.on("connection", (socket: any) => {
             } else {
               setTimeout(() => sendKuromiGroupResponse(data.group_id, data.sender, msgText), 600);
             }
-          }
+          });
         }
       );
     }
 
     const _kuromiMediaSavedCb = _resolveKuromiImagePath ?? undefined;
-    db.get(`SELECT is_closed FROM groups WHERE group_id = ?`, [data.group_id], (_err: any, group: any) => {
+    db.get(`SELECT is_closed, antilink FROM groups WHERE group_id = ?`, [data.group_id], (_err: any, group: any) => {
       if (_err || !group) return;
-      if (group.is_closed) {
-        db.get(`SELECT role FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], (_err2: any, member: any) => {
-          if (member && member.role === "admin") insertGroupMsg(data, _kuromiMediaSavedCb);
-          else if (onlineUsers.has(data.sender))
-            onlineUsers.get(data.sender)!.forEach((sid) => io.to(sid).emit("group_closed_error", { group_id: data.group_id }));
-        });
-      } else insertGroupMsg(data, _kuromiMediaSavedCb);
+      db.get(`SELECT role, muted FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], (_err2: any, member: any) => {
+        const isAdmin = !!(member && member.role === "admin");
+        if (member && member.muted && !isAdmin) {
+          if (onlineUsers.has(data.sender)) onlineUsers.get(data.sender)!.forEach((sid) => io.to(sid).emit("group_muted_error", { group_id: data.group_id }));
+          return;
+        }
+        const linkText = (msgText + " " + captionText);
+        const hasLink = /(https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|net|org|br|io|gg|me|xyz|site|online|app|dev|co|tv|link)\b/i.test(linkText);
+        if (group.antilink && hasLink && !isAdmin && data.sender !== "kuromi") {
+          db.run(`DELETE FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], () => {
+            io.emit("group_member_removed", { group_id: data.group_id, username: data.sender });
+            insertGroupMsg({ group_id: data.group_id, sender: "kuromi", content: `O usuário @${data.sender} foi removido por enviar um link 😝`, type: "text" });
+          });
+          return;
+        }
+        if (group.is_closed && !isAdmin) {
+          if (onlineUsers.has(data.sender)) onlineUsers.get(data.sender)!.forEach((sid) => io.to(sid).emit("group_closed_error", { group_id: data.group_id }));
+          return;
+        }
+        insertGroupMsg(data, _kuromiMediaSavedCb);
+      });
     });
   });
 

@@ -753,6 +753,9 @@ img[src=""]{display:none;}
   <div id="group-closed-bar" class="hidden" style="background:var(--bg2);border-top:1px solid var(--border);padding:14px;text-align:center;flex-shrink:0;">
     <p style="font-size:13px;font-weight:600;color:var(--text3);">&#128274; Grupo fechado — apenas admins podem enviar mensagens</p>
   </div>
+  <div id="group-muted-bar" class="hidden" style="background:var(--bg2);border-top:1px solid var(--border);padding:14px;text-align:center;flex-shrink:0;">
+    <p style="font-size:13px;font-weight:600;color:var(--text3);">🔇 Você foi mutado neste grupo — só um admin pode desmutar</p>
+  </div>
   <div id="blocked-chat-bar" class="hidden" style="background:var(--bg2);border-top:1px solid var(--border);padding:14px;text-align:center;flex-shrink:0;">
     <p id="blocked-chat-text" style="font-size:13px;font-weight:600;color:var(--text3);">Você não pode enviar mensagens para este contato.</p>
   </div>
@@ -3099,6 +3102,10 @@ function initSocket(){
     loadChats();loadFriendRequests();
   });
 
+  socket.on('group_muted',({group_id,username,muted})=>{
+    if(username===me&&isGroupChat&&String(currentGroupId)===String(group_id)){updateGroupMutedUI(muted);showToast(muted?'🔇 Você foi mutado neste grupo':'🔊 Você foi desmutado',muted?'error':'success');}
+  });
+  socket.on('group_muted_error',()=>showToast('🔇 Você está mutado neste grupo','error'));
   socket.on('group_status_changed',({group_id,is_closed})=>{
     if(group_id===currentGroupId){
       if(currentGroupData)currentGroupData.is_closed=is_closed;
@@ -3691,7 +3698,7 @@ async function openGroupChat(groupId){
     document.getElementById('chat_online_dot').classList.add('hidden');
     document.getElementById('chat_status').textContent=`${gData.members?.length||0} membros`;
     document.getElementById('chat_status').style.color='var(--text3)';
-    updateGroupClosedUI(gData.is_closed);
+    updateGroupClosedUI(gData.is_closed);updateGroupMutedUI(member?.muted);
   }
   socket.emit('group_mark_read',{group_id:groupId,username:me});
   const cont=document.getElementById('msg-container');
@@ -3745,6 +3752,14 @@ async function refreshActiveUserStatus(){
   }catch(e){}
 }
 
+let _myGroupMuted=false;
+function updateGroupMutedUI(muted){
+  _myGroupMuted=!!muted;
+  const bar=document.getElementById('group-muted-bar');
+  const inputBar=document.getElementById('input-bar');
+  if(_myGroupMuted&&isGroupChat){bar.classList.remove('hidden');inputBar.style.display='none';}
+  else{bar.classList.add('hidden');if(!document.getElementById('group-closed-bar').classList.contains('hidden')===false)inputBar.style.display='flex';}
+}
 function updateGroupClosedUI(isClosed){
   const bar=document.getElementById('group-closed-bar');
   const ind=document.getElementById('group-closed-indicator');
