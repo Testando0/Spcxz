@@ -4230,7 +4230,7 @@ io.on("connection", (socket: any) => {
     if (!id || !text || !un) return;
     if (data.isGroup) {
       db.get("SELECT * FROM group_messages WHERE id = ? AND group_id = ?", [id, data.group_id], (_e: any, row: any) => {
-        if (!row || row.sender !== un || row.type !== "text") return;
+        if (!row || String(row.sender).toLowerCase() !== String(un).toLowerCase() || (row.type && row.type !== "text")) return;
         db.run("UPDATE group_messages SET content = ?, edited = 1 WHERE id = ?", [text, id], (err: any) => {
           if (err) return;
           db.all("SELECT username FROM group_members WHERE group_id = ?", [data.group_id], (_e2: any, members: any[]) => {
@@ -4240,7 +4240,7 @@ io.on("connection", (socket: any) => {
       });
     } else {
       db.get("SELECT * FROM messages WHERE id = ?", [id], (_e: any, row: any) => {
-        if (!row || row.s !== un || row.type !== "text") return;
+        if (!row || String(row.s).toLowerCase() !== String(un).toLowerCase() || (row.type && row.type !== "text")) return;
         db.run("UPDATE messages SET c = ?, edited = 1 WHERE id = ?", [text, id], (err: any) => {
           if (err) return;
           [row.s, row.r].forEach((u: string) => { if (onlineUsers.has(u)) onlineUsers.get(u)!.forEach((sid) => io.to(sid).emit("msg_edited", { id, text, isGroup: false })); });

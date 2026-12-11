@@ -4612,7 +4612,10 @@ async function sendMsg(){
   if(_editingMsg){
     const inp=document.getElementById('chat-input');
     const text=inp.value.trim();
-    if(text)socket.emit('edit_msg',{id:_editingMsg.id,text,isGroup:_editingMsg.isGroup,group_id:currentGroupId});
+    if(text){socket.emit('edit_msg',{id:_editingMsg.id,text,isGroup:_editingMsg.isGroup,group_id:currentGroupId});
+      const _el=document.getElementById('msg-'+_editingMsg.id);const _p=_el?.querySelector('.msg-bubble p');
+      if(_p){_p.textContent=text;applyTwemoji(_p);}
+      if(_el&&!_el.querySelector('.msg-edited')){const _s=document.createElement('span');_s.className='msg-edited';_s.style.cssText='font-size:10px;color:rgba(255,255,255,.4);margin-left:6px;';_s.textContent='editada';_el.querySelector('.msg-bubble')?.appendChild(_s);}}
     _editingMsg=null;inp.value='';inp.style.height='auto';onChatInput(inp);
     return;
   }
