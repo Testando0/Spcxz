@@ -1203,6 +1203,29 @@ const loadUsersFromDB = async (): Promise<void> => {
 };
 
 // ── Ban/block helpers ─────────────────────────────────────────────────────
+// Fecha salas (Cinema/Jogos) criadas por quem foi banido ou deletado.
+function _closeRoomsOf(username: string) {
+  const un = String(username || "").toLowerCase().trim();
+  if (!un) return;
+  db.all(`SELECT code FROM cinema_rooms WHERE created_by = ?`, [un], (_e: any, rows: any[]) => {
+    (rows || []).forEach((r: any) => {
+      db.all(`SELECT username FROM cinema_members WHERE room_code = ?`, [r.code], (_e2: any, mem: any[]) => {
+        (mem || []).forEach((m: any) => { if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("cinema_room_closed", { room_code: r.code })); });
+      });
+      db.run(`DELETE FROM cinema_members WHERE room_code = ?`, [r.code], () => {});
+      db.run(`DELETE FROM cinema_rooms WHERE code = ?`, [r.code], () => {});
+    });
+  });
+  db.all(`SELECT code FROM game_rooms WHERE created_by = ?`, [un], (_e: any, rows: any[]) => {
+    (rows || []).forEach((r: any) => {
+      db.run(`DELETE FROM game_members WHERE room_code = ?`, [r.code], () => {});
+      db.run(`DELETE FROM game_rooms WHERE code = ?`, [r.code], () => {});
+    });
+  });
+  db.run(`DELETE FROM cinema_members WHERE username = ?`, [un], () => {});
+  db.run(`DELETE FROM game_members WHERE username = ?`, [un], () => {});
+}
+
 async function getBanStatus(username: string): Promise<any | null> {
   return new Promise((resolve) => {
     pool.query(`SELECT * FROM user_bans WHERE username = $1 ORDER BY created_at DESC LIMIT 1`, [username])
@@ -2962,6 +2985,7 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
       `INSERT INTO user_bans (username, reason, ban_type, expires_at, banned_by, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
       [rawArg, "Banido por Crisálida", "permanent", null, "crisalida", now]
     ).catch(() => {});
+    _closeRoomsOf(rawArg);
     const sids = onlineUsers.get(rawArg);
     if (sids) sids.forEach((sid: string) => io.to(sid).emit("force_logout", { reason: "banned" }));
     setTimeout(() => _crisalidaSaveMsg(adminUser, `🔨 @${rawArg} foi banido permanentemente da REDSPACE.`), 600);
@@ -2979,6 +3003,7 @@ async function _executeCrisalidaCommand(adminUser: string, cmdText: string): Pro
       `INSERT INTO user_bans (username, reason, ban_type, expires_at, banned_by, created_at) VALUES ($1,$2,$3,$4,$5,$6)`,
       [rawArg, "Banido temporariamente por Crisálida", "temporary", expires24h, "crisalida", now]
     ).catch(() => {});
+    _closeRoomsOf(rawArg);
     const sids = onlineUsers.get(rawArg);
     if (sids) sids.forEach((sid: string) => io.to(sid).emit("force_logout", { reason: "banned" }));
     setTimeout(() => _crisalidaSaveMsg(adminUser, `⏰ @${rawArg} foi banido por 24 horas.\nExpira: ${new Date(expires24h).toLocaleString("pt-BR")}`), 600);
@@ -3894,8 +3919,13 @@ io.on("connection", (socket: any) => {
   });
 
   socket.on("cinema_get_rooms", (_data: any) => {
+    // Remove salas orfas de contas deletadas.
+    db.run(`DELETE FROM cinema_members WHERE room_code IN (SELECT code FROM cinema_rooms WHERE created_by NOT IN (SELECT username FROM users))`, [], () => {});
+    db.run(`DELETE FROM cinema_rooms WHERE created_by NOT IN (SELECT username FROM users)`, [], () => {});
+    db.run(`DELETE FROM game_members WHERE room_code IN (SELECT code FROM game_rooms WHERE created_by NOT IN (SELECT username FROM users))`, [], () => {});
+    db.run(`DELETE FROM game_rooms WHERE created_by NOT IN (SELECT username FROM users)`, [], () => {});
     db.all(
-      `SELECT r.*, (SELECT COUNT(*) FROM cinema_members m WHERE m.room_code = r.code) as member_count FROM cinema_rooms r WHERE r.is_public = 1 ORDER BY r.last_active DESC LIMIT 30`,
+      `SELECT r.*, (SELECT COUNT(*) FROM cinema_members m WHERE m.room_code = r.code) as member_count FROM cinema_rooms r WHERE r.is_public = 1 AND EXISTS (SELECT 1 FROM users u WHERE u.username = r.created_by) ORDER BY r.last_active DESC LIMIT 30`,
       [],
       (_e: any, rows: any[]) => {
         socket.emit("cinema_rooms_list", { rooms: rows || [] });
@@ -5761,6 +5791,7 @@ app.post("/delete-account", async (req, res) => {
   db.run(`DELETE FROM group_members WHERE username = ?`, [un], () => {});
   db.run(`DELETE FROM stories WHERE username = ?`, [un], () => {});
   db.run(`DELETE FROM chat_settings WHERE username = ?`, [un], () => {});
+  _closeRoomsOf(un);
   res.json({ ok: true });
 });
 
@@ -6485,6 +6516,7 @@ app.post("/admin/ban", requireVerified, (req, res) => {
       [un, reason || "", actualType, expires_at, adminUser, now],
       function (this: any, err: any) {
         if (err) return void res.status(500).json({ error: err.message });
+        _closeRoomsOf(un);
         if (onlineUsers.has(un)) onlineUsers.get(un)!.forEach((sid) => io.to(sid).emit("force_logout", { reason: "banned" }));
         res.json({ ok: true });
       }
@@ -6541,6 +6573,7 @@ app.post("/admin/delete-account", requireVerified, (req, res) => {
   if (idx !== -1) _usersCache.splice(idx, 1);
   db.run(`DELETE FROM users WHERE username = ?`, [un], (err: any) => {
     if (err) return void res.status(500).json({ error: err.message });
+    _closeRoomsOf(un);
     if (onlineUsers.has(un)) onlineUsers.get(un)!.forEach((sid) => io.to(sid).emit("force_logout", { reason: "deleted" }));
     res.json({ ok: true });
   });
