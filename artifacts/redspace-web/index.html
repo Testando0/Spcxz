@@ -5079,8 +5079,12 @@ function showMsgContextMenu(e,id,isGroup){
   overlay.style.display='block';
   const cont=document.getElementById('ctx-container');
   const rect=el?.getBoundingClientRect();
-  const top=Math.min(rect?(rect.bottom+8):200,window.innerHeight-220);
-  cont.style.top=top+'px';cont.style.left='50%';cont.style.transform='translateX(-50%)';cont.style.right='auto';
+  cont.style.left='50%';cont.style.transform='translateX(-50%)';cont.style.right='auto';
+  cont.style.maxHeight=(window.innerHeight-24)+'px';cont.style.overflowY='auto';
+  const _mh=cont.offsetHeight||320;
+  let top=rect?(rect.bottom+8):200;
+  if(top+_mh>window.innerHeight-12)top=Math.max(12,window.innerHeight-12-_mh);
+  cont.style.top=top+'px';
 }
 function closeContextMenu(){document.getElementById('ctx-overlay').style.display='none';}
 let _pinnedMsgId=null;
