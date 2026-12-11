@@ -2696,6 +2696,7 @@ function initSocket(){
   socket=API_BASE?io(API_BASE,{auth:{token:_tok}}):io({auth:{token:_tok}});
   socket.emit('join',me);
 
+  socket.on('auth_error',()=>{ if(me){ localStorage.removeItem('sessionToken'); showToast('Sessão expirada, entre de novo','error'); } });
   socket.on('connect',()=>{
     socket.emit('join',me);
     _refreshVipStatus();

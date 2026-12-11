@@ -1217,7 +1217,7 @@ async function getBanStatus(username: string): Promise<any | null> {
 }
 
 function requireVerified(req: Request, res: Response, next: NextFunction): void {
-  const username = (req.headers["x-username"] || req.body?.admin_username || "").toString().toLowerCase().trim();
+  const username = ((req as any).sessionUser || "").toString().toLowerCase().trim();
   if (!username) return void res.status(401).json({ error: "Não autenticado" });
   const user = _usersCache.find((u: any) => u.username === username);
   if (user) {
@@ -3237,9 +3237,11 @@ io.on("connection", (socket: any) => {
     backgroundedSockets.delete(socket.id);
   });
 
-  socket.on("join", (username: string) => {
+  socket.on("join", async (username: string) => {
     if (!username) return;
     const un = username.toLowerCase().trim();
+    const _tokUser = await _sessionUser(socket.handshake?.auth?.token);
+    if (!_tokUser || _tokUser !== un) { socket.emit("auth_error", {}); return; }
     socket.username = un;
     if (!onlineUsers.has(un)) onlineUsers.set(un, new Set());
     onlineUsers.get(un)!.add(socket.id);
@@ -3267,6 +3269,7 @@ io.on("connection", (socket: any) => {
   socket.on("send_msg", async (data: any) => {
     if (!data.s || !data.r || !data.c) return;
     const sender = data.s.toLowerCase().trim(), recipient = data.r.toLowerCase().trim();
+    if (socket.username !== sender) return;
     // Stickers Diamond são só para VIP ativo (trava no servidor).
     if (typeof data.c === "string" && data.c.startsWith("💎:") && !_isVipUser(sender)) {
       socket.emit("msg_error", { reason: "vip_only", recipient });
@@ -4257,7 +4260,8 @@ io.on("connection", (socket: any) => {
 
   socket.on("send_group_msg", (data: any) => {
     if (!data.group_id || !data.sender || !data.content) return;
-    if (typeof data.content === "string" && data.content.startsWith("💎:") && !_isVipUser(String(data.sender).toLowerCase().trim())) {
+    if (socket.username !== String(data.sender).toLowerCase().trim()) return;
+    if (typeof data.content === "string" && data.content.startsWith("💎:")) && !_isVipUser(String(data.sender).toLowerCase().trim())) {
       socket.emit("msg_error", { reason: "vip_only", group_id: data.group_id });
       return;
     }
@@ -5223,9 +5227,13 @@ async function _sessionUser(token: any): Promise<string | null> {
   ).catch(() => ({ rows: [] as any[] }));
   return r.rows[0]?.username || null;
 }
-app.use(async (req: any, _res, next) => {
+const _PUBLIC_PATHS = ["/login", "/register", "/logout", "/api/healthz", "/api/mp/webhook", "/api/vip/retorno"];
+app.use(async (req: any, res, next) => {
   const t = req.headers["x-session-token"];
   if (t) req.sessionUser = await _sessionUser(t);
+  const pathOnly = req.path || "";
+  if (_PUBLIC_PATHS.includes(pathOnly) || pathOnly.startsWith("/ban-status/")) return next();
+  if (!req.sessionUser) return void res.status(401).json({ error: "unauthorized" });
   next();
 });
 app.post("/logout", async (req, res) => {
