@@ -5080,11 +5080,8 @@ function showMsgContextMenu(e,id,isGroup){
   const cont=document.getElementById('ctx-container');
   const rect=el?.getBoundingClientRect();
   cont.style.left='50%';cont.style.transform='translateX(-50%)';cont.style.right='auto';
-  cont.style.maxHeight=(window.innerHeight-24)+'px';cont.style.overflowY='auto';
-  const _mh=cont.offsetHeight||320;
-  let top=rect?(rect.bottom+8):200;
-  if(top+_mh>window.innerHeight-12)top=Math.max(12,window.innerHeight-12-_mh);
-  cont.style.top=top+'px';
+  cont.style.top='auto';cont.style.bottom='max(24px,env(safe-area-inset-bottom,24px))';
+  cont.style.maxHeight=(window.innerHeight-48)+'px';cont.style.overflowY='auto';
 }
 function closeContextMenu(){document.getElementById('ctx-overlay').style.display='none';}
 let _pinnedMsgId=null;
