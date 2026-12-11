@@ -4229,12 +4229,22 @@ io.on("connection", (socket: any) => {
     if (data.isGroup) {
       db.get("SELECT * FROM group_messages WHERE id = ? AND group_id = ?", [id, data.group_id], (_e: any, row: any) => {
         if (!row) return;
-        db.get("SELECT 1 FROM group_members WHERE group_id = ? AND username = ?", [data.group_id, un], (_e2: any, mem: any) => {
+        db.get("SELECT role FROM group_members WHERE group_id = ? AND username = ?", [data.group_id, un], (_e2: any, mem: any) => {
           if (!mem) return;
+          if (!pinned && mem.role !== "admin") {
+            db.get("SELECT created_by FROM groups WHERE group_id = ?", [data.group_id], (_e4: any, g: any) => {
+              if (!g || g.created_by !== un) return;
+              doPin();
+            });
+            return;
+          }
+          doPin();
+          function doPin() {
           db.run("UPDATE group_messages SET pinned = ? WHERE id = ?", [pinned, id], (err: any) => {
             if (!err) db.all("SELECT username FROM group_members WHERE group_id = ?", [data.group_id], (_e3: any, members: any[]) => {
               (members || []).forEach((m: any) => { if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("msg_pinned", { id, pinned, isGroup: true, group_id: data.group_id, text: row.type === "text" ? row.content : "📌 Mensagem fixada" })); });
             });
+          }
           });
         });
       });
@@ -5269,6 +5279,27 @@ app.post("/logout", async (req, res) => {
   const t = req.headers["x-session-token"];
   if (t) await pool.query(`DELETE FROM sessions WHERE token_hash=$1`, [_hashToken(String(t))]).catch(() => {});
   res.json({ ok: true });
+});
+
+app.get("/search-messages", async (req: any, res) => {
+  const me = req.sessionUser;
+  const q = String(req.query.q || "").trim();
+  if (!me || q.length < 2) return void res.json([]);
+  const like = `%${q}%`;
+  if (req.query.group_id) {
+    const mem = await pool.query(`SELECT 1 FROM group_members WHERE group_id=$1 AND username=$2`, [req.query.group_id, me]).catch(() => ({ rows: [] as any[] }));
+    if (!mem.rows.length) return void res.status(403).json([]);
+    const r = await pool.query(
+      `SELECT id, sender, content AS text, time FROM group_messages WHERE group_id=$1 AND type='text' AND content ILIKE $2 ORDER BY time DESC LIMIT 50`,
+      [req.query.group_id, like]).catch(() => ({ rows: [] as any[] }));
+    return void res.json(r.rows);
+  }
+  const other = String(req.query.other || "").toLowerCase().trim();
+  if (!other) return void res.json([]);
+  const r = await pool.query(
+    `SELECT id, s AS sender, c AS text, time FROM messages WHERE type='text' AND c ILIKE $1 AND ((s=$2 AND r=$3) OR (s=$3 AND r=$2)) ORDER BY time DESC LIMIT 50`,
+    [like, me, other]).catch(() => ({ rows: [] as any[] }));
+  res.json(r.rows);
 });
 
 app.post("/register", async (req, res) => {
