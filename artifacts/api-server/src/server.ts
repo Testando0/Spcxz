@@ -5673,7 +5673,8 @@ app.get("/stories", (req, res) => {
         res.json(processAndGroup((rows || []).filter((s: any) => friendUsernames.includes(s.username)).map(mapStory)));
       });
     } else {
-      res.json(processAndGroup((rows || []).map(mapStory)));
+      // Status é só para amigos: sem viewer identificado, não entrega nada.
+      res.json([]);
     }
   });
 });

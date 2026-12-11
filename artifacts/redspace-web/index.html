@@ -5934,6 +5934,7 @@ function makeAvatarHTML(src,size=42,extraStyle=''){
 
 // ====== STORIES ======
 async function loadStories(){
+  if(!me)return;
   try{
     const r=await fetch(`/stories?viewer=${me}`).catch(()=>null);
     if(!r||!r.ok)return;
