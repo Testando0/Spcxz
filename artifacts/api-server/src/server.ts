@@ -4267,12 +4267,12 @@ io.on("connection", (socket: any) => {
           }
           doPin();
           function doPin() {
-          db.run("UPDATE group_messages SET pinned = ? WHERE id = ?", [pinned, id], (err: any) => {
-            if (!err) db.all("SELECT username FROM group_members WHERE group_id = ?", [data.group_id], (_e3: any, members: any[]) => {
-              (members || []).forEach((m: any) => { if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("msg_pinned", { id, pinned, isGroup: true, group_id: data.group_id, text: row.type === "text" ? row.content : "📌 Mensagem fixada" })); });
+            db.run("UPDATE group_messages SET pinned = ? WHERE id = ?", [pinned, id], (err: any) => {
+              if (!err) db.all("SELECT username FROM group_members WHERE group_id = ?", [data.group_id], (_e3: any, members: any[]) => {
+                (members || []).forEach((m: any) => { if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("msg_pinned", { id, pinned, isGroup: true, group_id: data.group_id, text: row.type === "text" ? row.content : "📌 Mensagem fixada" })); });
+              });
             });
           }
-          });
         });
       });
     } else {
