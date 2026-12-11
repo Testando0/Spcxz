@@ -4261,7 +4261,7 @@ io.on("connection", (socket: any) => {
   socket.on("send_group_msg", (data: any) => {
     if (!data.group_id || !data.sender || !data.content) return;
     if (socket.username !== String(data.sender).toLowerCase().trim()) return;
-    if (typeof data.content === "string" && data.content.startsWith("💎:")) && !_isVipUser(String(data.sender).toLowerCase().trim())) {
+    if (typeof data.content === "string" && data.content.startsWith("💎:") && !_isVipUser(String(data.sender).toLowerCase().trim())) {
       socket.emit("msg_error", { reason: "vip_only", group_id: data.group_id });
       return;
     }
