@@ -3542,6 +3542,12 @@ function setChatAvatar(src){
   img.onerror=()=>{img.style.display='none';if(fb){fb.style.display='flex';fb.innerHTML=avatarFallbackSVG(42);}};
   img.src=mediaUrl(src);
 }
+function _scrollToBottomSoon(){
+  const cont=document.getElementById('msg-container'); if(!cont)return;
+  const go=()=>{cont.scrollTop=cont.scrollHeight;};
+  requestAnimationFrame(go); setTimeout(go,120); setTimeout(go,450); setTimeout(go,1000);
+  cont.querySelectorAll('img').forEach(im=>{ if(!im.complete) im.addEventListener('load',go,{once:true}); });
+}
 async function openChat(contact){
   _typingUsers.clear();_typingAutoClears.forEach(clearTimeout);_typingAutoClears.clear();_isTyping=false;
   // Always clear the input when switching chats — prevents browser autofill / previous text bleeding in
@@ -3591,7 +3597,7 @@ async function openChat(contact){
   cont.innerHTML='';
   _lastDMMsg={isMe:null,wrap:null,t:0};
   msgs.forEach(m=>addMsg(m,true));
-  cont.scrollTop=cont.scrollHeight;
+  _scrollToBottomSoon();
   if(settings.readReceipts!==false)socket.emit('mark_read',{s:contact,r:me});
   loadChats();
 }
@@ -3638,7 +3644,7 @@ async function openGroupChat(groupId){
   cont.innerHTML='';
   _lastGrpMsg={who:null,wrap:null,t:0};
   msgs.forEach(m=>addGroupMsg(m,true));
-  cont.scrollTop=cont.scrollHeight;
+  _scrollToBottomSoon();
 }
 
 function closeChat(){
