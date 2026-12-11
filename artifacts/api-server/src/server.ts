@@ -559,6 +559,7 @@ const _pgInit = async (): Promise<void> => {
         reply_context TEXT DEFAULT NULL, file_name TEXT DEFAULT ''
       )`);
     await client.query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS file_name TEXT DEFAULT ''`);
+    await client.query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0`);
     await client.query(`ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS file_name TEXT DEFAULT ''`);
     await client.query(`
       CREATE TABLE IF NOT EXISTS poll_votes (
@@ -4221,6 +4222,34 @@ io.on("connection", (socket: any) => {
     });
   });
 
+  socket.on("pin_msg", (data: any) => {
+    const id = data?.id, pinned = data?.pinned ? 1 : 0;
+    const un = socket.username;
+    if (!id || !un) return;
+    if (data.isGroup) {
+      db.get("SELECT * FROM group_messages WHERE id = ? AND group_id = ?", [id, data.group_id], (_e: any, row: any) => {
+        if (!row) return;
+        db.get("SELECT 1 FROM group_members WHERE group_id = ? AND username = ?", [data.group_id, un], (_e2: any, mem: any) => {
+          if (!mem) return;
+          db.run("UPDATE group_messages SET pinned = ? WHERE id = ?", [pinned, id], (err: any) => {
+            if (!err) db.all("SELECT username FROM group_members WHERE group_id = ?", [data.group_id], (_e3: any, members: any[]) => {
+              (members || []).forEach((m: any) => { if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("msg_pinned", { id, pinned, isGroup: true, group_id: data.group_id, text: row.type === "text" ? row.content : "📌 Mensagem fixada" })); });
+            });
+          });
+        });
+      });
+    } else {
+      db.get("SELECT * FROM messages WHERE id = ?", [id], (_e: any, row: any) => {
+        if (!row || (row.s !== un && row.r !== un)) return;
+        db.run("UPDATE messages SET pinned = ? WHERE id = ?", [pinned, id], (err: any) => {
+          if (err) return;
+          const payload = { id, pinned, isGroup: false, text: row.type === "text" ? row.c : "📌 Mensagem fixada" };
+          [row.s, row.r].forEach((u: string) => { if (onlineUsers.has(u)) onlineUsers.get(u)!.forEach((sid) => io.to(sid).emit("msg_pinned", payload)); });
+        });
+      });
+    }
+  });
+
   socket.on("react_msg", (data: any) => {
     const { id, reaction } = data;
     db.get("SELECT * FROM messages WHERE id = ?", [id], (_err: any, row: any) => {
@@ -5869,7 +5898,7 @@ app.post("/groups/create", async (req, res) => {
 
 app.get("/groups/my/:username", (req, res) => {
   const username = req.params.username.toLowerCase().trim();
-  const mentionPattern = `%@${username}%`;
+  const mentionPattern = `%@${username}%`; const mentionTodos = `%@todos%`;
   db.all(
     `SELECT g.*, gm.role, gm.muted, COALESCE(cs.is_pinned,0) as is_pinned, COALESCE(cs.is_archived,0) as is_archived,
       (SELECT content FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1) as last_msg,
@@ -5877,12 +5906,12 @@ app.get("/groups/my/:username", (req, res) => {
       COALESCE((SELECT time FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1), (SELECT cleared_at FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id)) as last_msg_time,
       (SELECT sender FROM group_messages gm0 WHERE gm0.group_id = g.group_id AND gm0.sender != '_system_' AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gm0.time <= cc.cleared_at) ORDER BY gm0.time DESC LIMIT 1) as last_sender,
       (SELECT COUNT(*) FROM group_messages gmu WHERE gmu.group_id = g.group_id AND gmu.sender != ? AND gmu.sender != '_system_' AND (gm.last_read_at IS NULL OR gmu.time > gm.last_read_at) AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmu.time <= cc.cleared_at)) as unread,
-      CASE WHEN EXISTS(SELECT 1 FROM group_messages gmn WHERE gmn.group_id = g.group_id AND gmn.sender != ? AND gmn.sender != '_system_' AND (gm.last_read_at IS NULL OR gmn.time > gm.last_read_at) AND gmn.content ILIKE ? AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmn.time <= cc.cleared_at)) THEN 1 ELSE 0 END as has_mention
+      CASE WHEN EXISTS(SELECT 1 FROM group_messages gmn WHERE gmn.group_id = g.group_id AND gmn.sender != ? AND gmn.sender != '_system_' AND (gm.last_read_at IS NULL OR gmn.time > gm.last_read_at) AND (gmn.content ILIKE ? OR gmn.content ILIKE ?) AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmn.time <= cc.cleared_at)) THEN 1 ELSE 0 END as has_mention
      FROM groups g INNER JOIN group_members gm ON g.group_id = gm.group_id
      LEFT JOIN chat_settings cs ON cs.username = gm.username AND cs.contact_id = g.group_id::text
      WHERE gm.username = ?
      ORDER BY COALESCE((SELECT time FROM group_messages gmo WHERE gmo.group_id = g.group_id AND NOT EXISTS (SELECT 1 FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id AND gmo.time <= cc.cleared_at) ORDER BY gmo.time DESC LIMIT 1), (SELECT cleared_at FROM chat_clears cc WHERE cc.username = gm.username AND cc.chat_key = 'group:' || g.group_id), g.created_at) DESC`,
-    [username, username, mentionPattern, username], (_err: any, rows: any) => {
+    [username, username, mentionPattern, mentionTodos, username], (_err: any, rows: any) => {
       if (_err) return void res.status(500).json([]);
       res.json(rows || []);
     });

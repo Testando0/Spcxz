@@ -744,6 +744,11 @@ img[src=""]{display:none;}
       </div>
     </div>
   </header>
+  <div id="pinned-banner" style="display:none;background:var(--bg2);border-bottom:1px solid var(--border);padding:8px 14px;align-items:center;gap:10px;flex-shrink:0;cursor:pointer;" onclick="scrollToPinned()">
+    <span style="font-size:15px;">📌</span>
+    <div style="flex:1;overflow:hidden;"><div style="font-size:11px;font-weight:800;color:var(--red);">Mensagem fixada</div><div id="pinned-text" style="font-size:13px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div></div>
+    <button onclick="event.stopPropagation();unpinCurrent()" style="background:none;border:none;color:var(--text3);font-size:16px;cursor:pointer;padding:4px;">✕</button>
+  </div>
   <div id="msg-container" style="flex:1;overflow-y:auto;overflow-x:hidden;padding:10px 12px;display:flex;flex-direction:column;gap:1px;background-size:cover;background-position:center;"></div>
   <div id="group-closed-bar" class="hidden" style="background:var(--bg2);border-top:1px solid var(--border);padding:14px;text-align:center;flex-shrink:0;">
     <p style="font-size:13px;font-weight:600;color:var(--text3);">&#128274; Grupo fechado — apenas admins podem enviar mensagens</p>
@@ -2697,6 +2702,12 @@ function initSocket(){
   socket=API_BASE?io(API_BASE,{auth:{token:_tok}}):io({auth:{token:_tok}});
   socket.emit('join',me);
 
+  socket.on('msg_pinned',d=>{
+    const el=document.getElementById('msg-'+d.id);
+    if(el)el.dataset.pinned=d.pinned?1:0;
+    if(activeChat)_refreshPinnedFromDOM();
+    showToast(d.pinned?'📌 Mensagem fixada':'Mensagem desafixada','success');
+  });
   socket.on('auth_error',()=>{ if(me){ localStorage.removeItem('sessionToken'); showToast('Sessão expirada, entre de novo','error'); } });
   socket.on('connect',()=>{
     socket.emit('join',me);
@@ -3622,6 +3633,7 @@ async function openChat(contact){
   cont.innerHTML='';
   _lastDMMsg={isMe:null,wrap:null,t:0};
   msgs.forEach(m=>addMsg(m,true));
+  _refreshPinnedFromDOM();
   _scrollToBottomSoon();
   if(settings.readReceipts!==false)socket.emit('mark_read',{s:contact,r:me});
   loadChats();
@@ -3669,6 +3681,7 @@ async function openGroupChat(groupId){
   cont.innerHTML='';
   _lastGrpMsg={who:null,wrap:null,t:0};
   msgs.forEach(m=>addGroupMsg(m,true));
+  _refreshPinnedFromDOM();
   _scrollToBottomSoon();
 }
 
@@ -3942,7 +3955,7 @@ function addMsg(msg,skipScroll=false){
   if(document.getElementById('msg-'+msg.id))return;
   const isMe=msg.s===me;
   const wrap=document.createElement('div');
-  wrap.id='msg-'+msg.id;
+  wrap.id='msg-'+msg.id;wrap.dataset.pinned=msg.pinned?1:0;wrap.dataset.pinText=(msg.type==='text'?(msg.c||msg.content||''):'📌 Mensagem fixada');
   wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:2px 0;position:relative;`;
   if(isMe)wrap.classList.add('msg-wrap-me');
 
@@ -4223,7 +4236,7 @@ function addGroupMsg(msg,skipScroll=false){
   const _grpWho=isMe?'__me__':msg.sender;
   const _isGrp=_lastGrpMsg.wrap&&_lastGrpMsg.who===_grpWho&&(_now-_lastGrpMsg.t)<_GRP_WINDOW;
   const wrap=document.createElement('div');
-  wrap.id='msg-'+msg.id;
+  wrap.id='msg-'+msg.id;wrap.dataset.pinned=msg.pinned?1:0;wrap.dataset.pinText=(msg.type==='text'?(msg.c||msg.content||''):'📌 Mensagem fixada');
   wrap.style.cssText=`display:flex;flex-direction:column;align-items:${isMe?'flex-end':'flex-start'};margin:${_isGrp?'1px':'2px'} 0;position:relative;`;
   if(isMe)wrap.classList.add('msg-wrap-me');
 
@@ -4529,6 +4542,7 @@ function onChatInput(el){
     if(m){
       const q=(m[1]||'').toLowerCase();
       const all=[
+        {username:'todos',display_name:'Marcar todos do grupo 📣'},
         {username:'kuromi',display_name:'Kuromi IA ✨'},
         ...(currentGroupData.members||[]).filter(x=>x.username!==me&&x.username!=='kuromi')
       ];
@@ -5023,6 +5037,7 @@ function showMsgContextMenu(e,id,isGroup){
   menu.innerHTML=`
     <div class="ctx-item" onclick="setReplyFromPending();closeContextMenu()">↩ Responder</div>
     ${text?`<div class="ctx-item" onclick="copyPendingMsg(event)">📋 Copiar</div>`:''}
+    <div class="ctx-item" onclick="togglePinMsg(${id},${isGroup})">📌 ${el?.dataset.pinned==='1'?'Desafixar':'Fixar'}</div>
     ${isMe?`<div class="ctx-item danger" onclick="deleteMsg(${id},${isGroup})">🗑 Apagar</div>`:''}`;
   const overlay=document.getElementById('ctx-overlay');
   overlay.style.display='block';
@@ -5032,6 +5047,33 @@ function showMsgContextMenu(e,id,isGroup){
   cont.style.top=top+'px';cont.style.left='50%';cont.style.transform='translateX(-50%)';cont.style.right='auto';
 }
 function closeContextMenu(){document.getElementById('ctx-overlay').style.display='none';}
+let _pinnedMsgId=null;
+function _showPinnedBanner(id,text){
+  _pinnedMsgId=id;
+  const b=document.getElementById('pinned-banner');
+  if(!id){b.style.display='none';return;}
+  document.getElementById('pinned-text').textContent=text||'';
+  b.style.display='flex';
+}
+function scrollToPinned(){
+  const el=document.getElementById('msg-'+_pinnedMsgId);
+  if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.style.transition='background .3s';el.style.background='rgba(var(--red-rgb),.15)';setTimeout(()=>el.style.background='',1200);}
+}
+function togglePinMsg(id,isGroup){
+  closeContextMenu();
+  const el=document.getElementById('msg-'+id);
+  const pinned=el?.dataset.pinned==='1'?0:1;
+  socket.emit('pin_msg',{id,pinned,isGroup:!!isGroup,group_id:currentGroupId});
+}
+function unpinCurrent(){
+  if(_pinnedMsgId)socket.emit('pin_msg',{id:_pinnedMsgId,pinned:0,isGroup:isGroupChat,group_id:currentGroupId});
+}
+function _refreshPinnedFromDOM(){
+  const els=[...document.querySelectorAll('#msg-container [data-pinned="1"]')];
+  const last=els[els.length-1];
+  if(last)_showPinnedBanner(last.id.replace('msg-',''),last.dataset.pinText);
+  else _showPinnedBanner(null);
+}
 function deleteMsg(id,isGroup){
   closeContextMenu();
   if(isGroup){socket.emit('delete_group_msg',{id,group_id:currentGroupId,username:me});}
