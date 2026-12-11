@@ -3204,8 +3204,12 @@ function renderChats(list){
   }
 
   if(!ch.length&&!ar.length){tab.innerHTML='<p style="text-align:center;color:var(--text3);padding:60px 20px;font-size:15px;">Nenhuma conversa</p>';return;}
-  tab.innerHTML=bannerHTML+(ch.length?ch.map(c=>chatRow(c)).join(''):'');
-  arch.innerHTML=ar.length?ar.map(c=>chatRow(c)).join(''):'<p style="text-align:center;color:var(--text3);padding:60px 20px;font-size:15px;">Nenhuma conversa arquivada</p>';
+  const _newTab=bannerHTML+(ch.length?ch.map(c=>chatRow(c)).join(''):'');
+  const _newArch=ar.length?ar.map(c=>chatRow(c)).join(''):'<p style="text-align:center;color:var(--text3);padding:60px 20px;font-size:15px;">Nenhuma conversa arquivada</p>';
+  if(tab._lastHTML===_newTab&&arch._lastHTML===_newArch)return;
+  tab._lastHTML=_newTab;arch._lastHTML=_newArch;
+  tab.innerHTML=_newTab;
+  arch.innerHTML=_newArch;
 
   ch.concat(ar).forEach(c=>{
     const id=c.isGroup?c.group_id:c.contact;
@@ -3550,6 +3554,7 @@ async function openChat(contact){
   document.getElementById('chat_avatar').src='';
   document.getElementById('chat_status').textContent='carregando...';
   document.getElementById('chat_status').style.color='var(--text3)';
+  document.getElementById('msg-container').innerHTML='';
   document.getElementById('chat-room').classList.add('chat-open');
   document.getElementById('group-closed-bar').classList.add('hidden');
   document.getElementById('blocked-chat-bar').classList.add('hidden');
@@ -3601,6 +3606,11 @@ async function openGroupChat(groupId){
   _activeChatBlockedByOther=false;
   document.getElementById('blocked-chat-bar').classList.add('hidden');
   Object.keys(_groupMemberCache).forEach(k=>delete _groupMemberCache[k]);
+  document.getElementById('msg-container').innerHTML='';
+  const _gc=(window._chats||[]).find(c=>c.isGroup&&String(c.group_id)===String(groupId));
+  document.getElementById('chat_name').textContent=_gc?_gc.contact_name:'';
+  setChatAvatar(_gc?_gc.avatar||'':'');
+  document.getElementById('chat_status').textContent='carregando...';
   document.getElementById('chat-room').classList.add('chat-open');
   document.getElementById('btn-call').style.display='inline-flex';
   updateAttachmentMenu();
