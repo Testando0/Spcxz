@@ -3544,9 +3544,16 @@ function setChatAvatar(src){
 }
 function _scrollToBottomSoon(){
   const cont=document.getElementById('msg-container'); if(!cont)return;
-  const go=()=>{cont.scrollTop=cont.scrollHeight;};
-  requestAnimationFrame(go); setTimeout(go,120); setTimeout(go,450); setTimeout(go,1000);
-  cont.querySelectorAll('img').forEach(im=>{ if(!im.complete) im.addEventListener('load',go,{once:true}); });
+  let lastH=0, stopped=false;
+  const go=()=>{ if(!stopped){ cont.scrollTop=cont.scrollHeight; lastH=cont.scrollHeight; } };
+  const stop=()=>{ stopped=true; clearInterval(iv); cont.removeEventListener('touchstart',stop); cont.removeEventListener('wheel',stop); };
+  cont.addEventListener('touchstart',stop,{passive:true});
+  cont.addEventListener('wheel',stop,{passive:true});
+  go(); requestAnimationFrame(go);
+  // Enquanto imagens/stickers carregam e a altura muda, mantém colado no fim
+  // (só nos primeiros segundos da abertura; se o usuário rolar, para na hora).
+  const iv=setInterval(()=>{ if(cont.scrollHeight!==lastH) go(); },80);
+  setTimeout(stop,4000);
 }
 async function openChat(contact){
   _typingUsers.clear();_typingAutoClears.forEach(clearTimeout);_typingAutoClears.clear();_isTyping=false;
