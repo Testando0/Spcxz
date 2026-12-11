@@ -2713,6 +2713,12 @@ function initSocket(){
   socket=API_BASE?io(API_BASE,{auth:{token:_tok}}):io({auth:{token:_tok}});
   socket.emit('join',me);
 
+  socket.on('msg_edited',d=>{
+    const el=document.getElementById('msg-'+d.id);
+    const p=el?.querySelector('.msg-bubble p');
+    if(p){p.textContent=d.text;applyTwemoji(p);}
+    if(el&&!el.querySelector('.msg-edited')){const s=document.createElement('span');s.className='msg-edited';s.style.cssText='font-size:10px;color:rgba(255,255,255,.4);margin-left:6px;';s.textContent='editada';el.querySelector('.msg-bubble')?.appendChild(s);}
+  });
   socket.on('msg_pinned',d=>{
     const el=document.getElementById('msg-'+d.id);
     if(el)el.dataset.pinned=d.pinned?1:0;
@@ -4591,7 +4597,25 @@ function _dropPendingMsg(text){
   if(el)el.remove();
   _pendingMsgs.splice(i,1);
 }
+let _editingMsg=null;
+function startEditMsg(id,isGroup){
+  closeContextMenu();
+  const el=document.getElementById('msg-'+id);
+  const text=el?.querySelector('.msg-bubble p')?.textContent||'';
+  if(!text)return;
+  _editingMsg={id,isGroup};
+  const inp=document.getElementById('chat-input');
+  inp.value=text;onChatInput(inp);inp.focus();
+  showToast('Editando mensagem — toque em enviar para salvar','success');
+}
 async function sendMsg(){
+  if(_editingMsg){
+    const inp=document.getElementById('chat-input');
+    const text=inp.value.trim();
+    if(text)socket.emit('edit_msg',{id:_editingMsg.id,text,isGroup:_editingMsg.isGroup,group_id:currentGroupId});
+    _editingMsg=null;inp.value='';inp.style.height='auto';onChatInput(inp);
+    return;
+  }
   _emitStopTyping();
   _hideMentionDropdown();
   const inp=document.getElementById('chat-input');
@@ -5049,6 +5073,7 @@ function showMsgContextMenu(e,id,isGroup){
     <div class="ctx-item" onclick="setReplyFromPending();closeContextMenu()">↩ Responder</div>
     ${text?`<div class="ctx-item" onclick="copyPendingMsg(event)">📋 Copiar</div>`:''}
     <div class="ctx-item" onclick="togglePinMsg(${id},${isGroup})">📌 ${el?.dataset.pinned==='1'?'Desafixar':'Fixar'}</div>
+    ${isMe&&text?`<div class="ctx-item" onclick="startEditMsg(${id},${isGroup})">✏️ Editar</div>`:''}
     ${isMe?`<div class="ctx-item danger" onclick="deleteMsg(${id},${isGroup})">🗑 Apagar</div>`:''}`;
   const overlay=document.getElementById('ctx-overlay');
   overlay.style.display='block';

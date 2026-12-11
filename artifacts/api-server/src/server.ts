@@ -560,6 +560,8 @@ const _pgInit = async (): Promise<void> => {
       )`);
     await client.query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS file_name TEXT DEFAULT ''`);
     await client.query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS pinned INTEGER DEFAULT 0`);
+    await client.query(`ALTER TABLE messages ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0`);
+    await client.query(`ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0`);
     await client.query(`ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS file_name TEXT DEFAULT ''`);
     await client.query(`
       CREATE TABLE IF NOT EXISTS poll_votes (
@@ -4220,6 +4222,31 @@ io.on("connection", (socket: any) => {
         });
       }
     });
+  });
+
+  socket.on("edit_msg", (data: any) => {
+    const id = data?.id, text = String(data?.text || "").trim();
+    const un = socket.username;
+    if (!id || !text || !un) return;
+    if (data.isGroup) {
+      db.get("SELECT * FROM group_messages WHERE id = ? AND group_id = ?", [id, data.group_id], (_e: any, row: any) => {
+        if (!row || row.sender !== un || row.type !== "text") return;
+        db.run("UPDATE group_messages SET content = ?, edited = 1 WHERE id = ?", [text, id], (err: any) => {
+          if (err) return;
+          db.all("SELECT username FROM group_members WHERE group_id = ?", [data.group_id], (_e2: any, members: any[]) => {
+            (members || []).forEach((m: any) => { if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("msg_edited", { id, text, isGroup: true, group_id: data.group_id })); });
+          });
+        });
+      });
+    } else {
+      db.get("SELECT * FROM messages WHERE id = ?", [id], (_e: any, row: any) => {
+        if (!row || row.s !== un || row.type !== "text") return;
+        db.run("UPDATE messages SET c = ?, edited = 1 WHERE id = ?", [text, id], (err: any) => {
+          if (err) return;
+          [row.s, row.r].forEach((u: string) => { if (onlineUsers.has(u)) onlineUsers.get(u)!.forEach((sid) => io.to(sid).emit("msg_edited", { id, text, isGroup: false })); });
+        });
+      });
+    }
   });
 
   socket.on("pin_msg", (data: any) => {
