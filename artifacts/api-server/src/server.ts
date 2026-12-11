@@ -4300,11 +4300,24 @@ io.on("connection", (socket: any) => {
     if (data.isGroup) {
       db.get("SELECT * FROM group_messages WHERE id = ? AND group_id = ?", [id, data.group_id], (_e: any, row: any) => {
         if (!row || String(row.sender).toLowerCase() !== String(un).toLowerCase() || (row.type && row.type !== "text")) return;
+        db.get(`SELECT gm.role, gm.muted, g.antilink FROM group_members gm JOIN groups g ON g.group_id = gm.group_id WHERE gm.group_id = ? AND gm.username = ?`, [data.group_id, un], (_e3: any, mem: any) => {
+          if (!mem) return;
+          const isAdmin = mem.role === "admin";
+          if (mem.muted && !isAdmin) return;
+          const hasLink = /(https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|net|org|br|io|gg|me|xyz|site|online|app|dev|co|tv|link)\b/i.test(text);
+          if (mem.antilink && hasLink && !isAdmin) {
+            db.run(`DELETE FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, un], () => {
+              io.emit("group_member_removed", { group_id: data.group_id, username: un });
+              insertGroupMsg({ group_id: data.group_id, sender: "kuromi", content: `O usuário @${un} foi removido por enviar um link 😝`, type: "text" });
+            });
+            return;
+          }
         db.run("UPDATE group_messages SET content = ?, edited = 1 WHERE id = ?", [text, id], (err: any) => {
           if (err) return;
           db.all("SELECT username FROM group_members WHERE group_id = ?", [data.group_id], (_e2: any, members: any[]) => {
             (members || []).forEach((m: any) => { if (onlineUsers.has(m.username)) onlineUsers.get(m.username)!.forEach((sid) => io.to(sid).emit("msg_edited", { id, text, isGroup: true, group_id: data.group_id })); });
           });
+        });
         });
       });
     } else {
@@ -4401,15 +4414,35 @@ io.on("connection", (socket: any) => {
       return;
     }
     const msgText = typeof data.content === "string" ? data.content.trim() : "";
+    const captionText = (data.caption || "").trim();
+
+    // Portão único de moderação ANTES de comando/@kuromi/inserção.
+    db.get(`SELECT is_closed, antilink, soadm FROM groups WHERE group_id = ?`, [data.group_id], (_err: any, group: any) => {
+      if (_err || !group) return;
+      db.get(`SELECT role, muted FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], (_err2: any, member: any) => {
+        if (!member) return;
+        const isAdmin = member.role === "admin";
+        if (member.muted && !isAdmin) {
+          if (onlineUsers.has(data.sender)) onlineUsers.get(data.sender)!.forEach((sid) => io.to(sid).emit("group_muted_error", { group_id: data.group_id }));
+          return;
+        }
+        const hasLink = /(https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|net|org|br|io|gg|me|xyz|site|online|app|dev|co|tv|link)\b/i.test(msgText + " " + captionText);
+        if (group.antilink && hasLink && !isAdmin && data.sender !== "kuromi") {
+          db.run(`DELETE FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], () => {
+            io.emit("group_member_removed", { group_id: data.group_id, username: data.sender });
+            insertGroupMsg({ group_id: data.group_id, sender: "kuromi", content: `O usuário @${data.sender} foi removido por enviar um link 😝`, type: "text" });
+          });
+          return;
+        }
+        if (group.is_closed && !isAdmin) {
+          if (onlineUsers.has(data.sender)) onlineUsers.get(data.sender)!.forEach((sid) => io.to(sid).emit("group_closed_error", { group_id: data.group_id }));
+          return;
+        }
+        const _soadmOk = !group.soadm || isAdmin;
 
     // Detect Kuromi commands (/play, /ban, etc.)
     const isKuromiCmd = msgText.startsWith("/");
-    const _kuromiAllowed = (cb: (ok: boolean) => void) => {
-      db.get(`SELECT soadm FROM groups WHERE group_id = ?`, [data.group_id], (_e: any, g: any) => {
-        if (!g || !g.soadm) { cb(true); return; }
-        db.get(`SELECT role FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], (_e2: any, m: any) => cb(!!(m && m.role === "admin")));
-      });
-    };
+    const _kuromiAllowed = (cb: (ok: boolean) => void) => cb(_soadmOk);
     if (isKuromiCmd) {
       db.get(
         `SELECT username FROM group_members WHERE group_id = ? AND username = 'kuromi'`,
@@ -4421,7 +4454,6 @@ io.on("connection", (socket: any) => {
     }
 
     // Detect @kuromi mention — also fires on images/videos whose caption mentions @kuromi
-    const captionText = (data.caption || "").trim();
     const hasMention = !isKuromiCmd && data.type !== "audio"
       && /\@kuromi\b/i.test(data.type === "image" || data.type === "video" ? captionText : msgText);
 
@@ -4454,27 +4486,6 @@ io.on("connection", (socket: any) => {
     }
 
     const _kuromiMediaSavedCb = _resolveKuromiImagePath ?? undefined;
-    db.get(`SELECT is_closed, antilink FROM groups WHERE group_id = ?`, [data.group_id], (_err: any, group: any) => {
-      if (_err || !group) return;
-      db.get(`SELECT role, muted FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], (_err2: any, member: any) => {
-        const isAdmin = !!(member && member.role === "admin");
-        if (member && member.muted && !isAdmin) {
-          if (onlineUsers.has(data.sender)) onlineUsers.get(data.sender)!.forEach((sid) => io.to(sid).emit("group_muted_error", { group_id: data.group_id }));
-          return;
-        }
-        const linkText = (msgText + " " + captionText);
-        const hasLink = /(https?:\/\/|www\.)\S+|\b[a-z0-9-]+\.(com|net|org|br|io|gg|me|xyz|site|online|app|dev|co|tv|link)\b/i.test(linkText);
-        if (group.antilink && hasLink && !isAdmin && data.sender !== "kuromi") {
-          db.run(`DELETE FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], () => {
-            io.emit("group_member_removed", { group_id: data.group_id, username: data.sender });
-            insertGroupMsg({ group_id: data.group_id, sender: "kuromi", content: `O usuário @${data.sender} foi removido por enviar um link 😝`, type: "text" });
-          });
-          return;
-        }
-        if (group.is_closed && !isAdmin) {
-          if (onlineUsers.has(data.sender)) onlineUsers.get(data.sender)!.forEach((sid) => io.to(sid).emit("group_closed_error", { group_id: data.group_id }));
-          return;
-        }
         insertGroupMsg(data, _kuromiMediaSavedCb);
       });
     });
