@@ -1308,7 +1308,7 @@ img[src=""]{display:none;}
 </div>
 
 <!-- Profile Modal -->
-<div id="profile-modal" style="display:none;position:fixed;inset:0;z-index:1500;background:rgba(0,0,0,.72);backdrop-filter:blur(8px);align-items:flex-end;" onclick="if(event.target===this)this.style.display='none'">
+<div id="profile-modal" style="display:none;position:fixed;inset:0;z-index:1500;background:rgba(0,0,0,.72);backdrop-filter:blur(8px);align-items:flex-end;" onclick="if(event.target===this){this.style.display='none';resumeStoryProgress();}">
   <div style="width:100%;background:var(--bg2);border-radius:28px 28px 0 0;padding:28px;padding-bottom:calc(28px + env(safe-area-inset-bottom,0px));">
     <div style="width:40px;height:4px;background:var(--border);border-radius:2px;margin:0 auto 20px;"></div>
     <div style="display:flex;flex-direction:column;align-items:center;gap:12px;">
@@ -1533,12 +1533,8 @@ img[src=""]{display:none;}
       <div id="story-caption-display" class="hidden" style="position:absolute;bottom:90px;left:0;right:0;padding:8px 20px;text-align:center;font-size:16px;color:#fff;font-weight:600;text-shadow:0 1px 6px rgba(0,0,0,.6);"></div>
     </div>
     <div style="position:relative;z-index:3020;flex-shrink:0;padding-bottom:env(safe-area-inset-bottom,0px);">
-      <div style="display:flex;align-items:center;justify-content:center;gap:20px;padding:12px 20px;">
-        <button id="like-btn" onclick="likeStory()" style="background:rgba(0,0,0,.3);border:none;color:#fff;width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;position:relative;overflow:visible;touch-action:manipulation;">
-          <svg id="like-icon-svg" style="width:24px;height:24px;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-        </button>
-      </div>
       <div id="story-reply-sheet" style="display:none;">
+       <div id="story-reply-extra" style="display:none;">
         <div class="story-reply-hint">
           <div id="story-reply-hint-content" style="display:flex;align-items:center;gap:10px;flex:1;overflow:hidden;"></div>
         </div>
@@ -1551,8 +1547,12 @@ img[src=""]{display:none;}
           <span class="story-reply-emoji" onclick="sendStoryReplyEmoji('👏')">👏</span>
           <span class="story-reply-emoji" onclick="sendStoryReplyEmoji('💜')">💜</span>
         </div>
+       </div>
         <div class="story-reply-input-row">
-          <input id="story-reply-text" class="story-reply-input" placeholder="Responder ao status..." autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" onfocus="pauseStoryProgress()" oninput="pauseStoryProgress()" onblur="if(!this.value.trim())resumeStoryProgress()" onkeydown="if(event.key==='Enter')sendStoryReply()">
+          <input id="story-reply-text" class="story-reply-input" placeholder="Responder ao status..." autocomplete="off" autocorrect="off" autocapitalize="sentences" spellcheck="false" onfocus="pauseStoryProgress();document.getElementById('story-reply-extra').style.display='block'" oninput="pauseStoryProgress()" onblur="setTimeout(()=>{if(document.activeElement!==this)document.getElementById('story-reply-extra').style.display='none'},250);if(!this.value.trim())resumeStoryProgress()" onkeydown="if(event.key==='Enter')sendStoryReply()">
+          <button id="like-btn" onclick="likeStory()" style="background:rgba(0,0,0,.3);border:none;color:#fff;width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;cursor:pointer;position:relative;overflow:visible;touch-action:manipulation;flex-shrink:0;">
+            <svg id="like-icon-svg" style="width:24px;height:24px;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+          </button>
           <button onclick="sendStoryReply()" class="story-reply-send-btn">
             <svg style="width:20px;height:20px;" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
           </button>
