@@ -5913,8 +5913,8 @@ function _openProfileModalData(u,targetUsername){
   if(u.avatar&&!isBlocked){profImg.style.display='block';if(profFb)profFb.style.display='none';profImg.onload=()=>{profImg.style.display='block';if(profFb)profFb.style.display='none';};profImg.onerror=()=>{profImg.style.display='none';if(profFb){profFb.style.display='flex';profFb.innerHTML=avatarFallbackSVG(130);}};profImg.src=mediaUrl(u.avatar);}
   else{profImg.style.display='none';if(profFb){profFb.style.display='flex';profFb.innerHTML=avatarFallbackSVG(130);}}
   _rememberFrame(targetUsername,u.avatar_frame);
-  const _profWrap=profImg.parentElement;
-  if(_profWrap){_profWrap.style.position='relative';let _fo=_profWrap.querySelector('.frame-overlay');if(_fo)_fo.remove();if(u.avatar_frame&&!isBlocked){const _fi=document.createElement('img');_fi.className='frame-overlay';_fi.src='frames/'+u.avatar_frame+'.webp';_fi.outerHTML=_frameOverlayHTML(u.avatar_frame).replace('<img ','<img class="frame-overlay" ');_profWrap.appendChild(_fi);}}
+  const _profWrap=profImg.parentElement?.parentElement;
+  if(_profWrap){_profWrap.style.position='relative';let _fo=_profWrap.querySelector('.frame-overlay');if(_fo)_fo.remove();if(u.avatar_frame&&!isBlocked){_profWrap.insertAdjacentHTML('beforeend',_frameOverlayHTML(u.avatar_frame).replace('<img ','<img class="frame-overlay" '));}}
   document.getElementById('prof_dn').textContent=u.display_name||u.username;
   document.getElementById('prof_un').textContent='@'+targetUsername;
   document.getElementById('prof_bio').textContent=isBlocked?'':u.bio||'Sem bio';
