@@ -1733,6 +1733,20 @@ img[src=""]{display:none;}
 // No APK (Capacitor) a base vem de window.__REDSPACE_API_URL__ (build-time,
 // VITE_API_URL). O wrapper abaixo prefixa todo fetch relativo e o Socket.IO.
 const API_BASE=(window.__REDSPACE_API_URL__||"").replace(/\/$/,"");
+(function(){
+  const _origFetch=window.fetch.bind(window);
+  window.fetch=function(input,init){
+    try{
+      const tok=localStorage.getItem('sessionToken');
+      const url=typeof input==='string'?input:(input&&input.url)||'';
+      if(tok&&(url.startsWith('/')||(API_BASE&&url.startsWith(API_BASE)))){
+        init=init||{}; const h=new Headers(init.headers||(typeof input!=='string'?input.headers:undefined));
+        h.set('x-session-token',tok); init.headers=h;
+      }
+    }catch(e){}
+    return _origFetch(input,init);
+  };
+})();
 // Resolve uma URL de mídia do servidor para a origem certa.
 // No APK a página roda em https://localhost e as URLs relativas (/avatars/…,
 // /uploads/…) precisam do prefixo da API — as tags <img>/<video>/<audio> e os
@@ -1951,6 +1965,7 @@ async function authAction(){
   btn.innerHTML=isRegMode?'Criar Conta':'Entrar';btn.disabled=false;
 }
 function enter(u){
+  if(u.session_token)localStorage.setItem('sessionToken',u.session_token);
   me=u.username;myAvatar=u.avatar||'';myDN=u.display_name||u.username;
   localStorage.setItem('me',me);localStorage.setItem('myAvatar',myAvatar);localStorage.setItem('myDN',myDN);
   document.getElementById('login-screen').style.display='none';
@@ -2677,7 +2692,8 @@ function toggleSpeaker(){
 // ====== SOCKET ======
 function initSocket(){
   if(socket)socket.disconnect();
-  socket=API_BASE?io(API_BASE):io();
+  const _tok=localStorage.getItem('sessionToken')||'';
+  socket=API_BASE?io(API_BASE,{auth:{token:_tok}}):io({auth:{token:_tok}});
   socket.emit('join',me);
 
   socket.on('connect',()=>{
@@ -5896,6 +5912,8 @@ async function loadMyBlockedList(){
 }
 async function logout(){
   const ok=await _adminDialog('Sair da conta','Você precisará fazer login novamente.','Sair','linear-gradient(135deg,#555,#333)',false);if(!ok)return;
+  fetch('/logout',{method:'POST'}).catch(()=>{});
+  localStorage.removeItem('sessionToken');
   if(socket)socket.disconnect();
   clearInterval(autoRefreshTimer);
   me='';myAvatar='';myDN='';

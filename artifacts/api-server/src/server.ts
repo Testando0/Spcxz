@@ -13,6 +13,7 @@ import webpush from "web-push";
 import admin from "firebase-admin";
 import ytSearch from "yt-search";
 import { v2 as cloudinary } from "cloudinary";
+import crypto from "crypto";
 
 interface AdminUser {
   username: string;
@@ -803,6 +804,14 @@ const _pgInit = async (): Promise<void> => {
         day TEXT NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`);
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        username TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        expires_at TIMESTAMPTZ NOT NULL
+      )`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_sessions_username ON sessions(username)`);
     console.log("[REDSPACE] PostgreSQL schema ready");
   } finally {
     client.release();
@@ -5197,6 +5206,34 @@ app.get('/avatars/:filename', async (req, res) => {
 // interfere with queries, markup, URLs or file paths built from the username.
 const USERNAME_REGEX = /^[a-zA-Z0-9_.]{3,30}$/;
 
+// ── Token de sessão (fase 1: emite e aceita, ainda não exige) ──
+const _hashToken = (t: string) => crypto.createHash("sha256").update(t).digest("hex");
+async function _issueSession(username: string): Promise<string> {
+  const token = crypto.randomBytes(32).toString("hex");
+  await pool.query(
+    `INSERT INTO sessions (token_hash, username, expires_at) VALUES ($1,$2, NOW() + INTERVAL '90 days')`,
+    [_hashToken(token), username]
+  ).catch(() => {});
+  return token;
+}
+async function _sessionUser(token: any): Promise<string | null> {
+  if (!token || typeof token !== "string") return null;
+  const r = await pool.query(
+    `SELECT username FROM sessions WHERE token_hash=$1 AND expires_at > NOW()`, [_hashToken(token)]
+  ).catch(() => ({ rows: [] as any[] }));
+  return r.rows[0]?.username || null;
+}
+app.use(async (req: any, _res, next) => {
+  const t = req.headers["x-session-token"];
+  if (t) req.sessionUser = await _sessionUser(t);
+  next();
+});
+app.post("/logout", async (req, res) => {
+  const t = req.headers["x-session-token"];
+  if (t) await pool.query(`DELETE FROM sessions WHERE token_hash=$1`, [_hashToken(String(t))]).catch(() => {});
+  res.json({ ok: true });
+});
+
 app.post("/register", async (req, res) => {
   const { username, password, display_name } = req.body;
   if (!username || !password) return void res.status(400).json({ error: "Campos obrigatórios" });
@@ -5253,6 +5290,7 @@ app.post("/login", async (req, res) => {
     const { password: _, ...safe } = user;
     safe.is_vip = _vipActive(user);
     safe.avatar_frame = _frameOf(user);
+    safe.session_token = await _issueSession(user.username);
     res.json(safe);
   } else res.status(401).json({ error: "Credenciais inválidas" });
 });
@@ -6378,6 +6416,7 @@ app.post("/admin/reset-password", requireVerified, async (req, res) => {
   } catch {
     return void res.status(503).json({ error: "Banco de dados indisponível. Tente novamente." });
   }
+  await pool.query(`DELETE FROM sessions WHERE username=$1`, [un]).catch(() => {});
   targetUser.password = hash;
   const cached = _usersCache.find((u: any) => u.username === un);
   if (cached) cached.password = hash;
