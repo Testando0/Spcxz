@@ -3920,12 +3920,12 @@ io.on("connection", (socket: any) => {
 
   socket.on("cinema_get_rooms", (_data: any) => {
     // Remove salas orfas de contas deletadas.
-    db.run(`DELETE FROM cinema_members WHERE room_code IN (SELECT code FROM cinema_rooms WHERE (created_by NOT IN (SELECT username FROM users) OR created_by IN (SELECT username FROM user_bans)))`, [], () => {});
-    db.run(`DELETE FROM cinema_rooms WHERE (created_by NOT IN (SELECT username FROM users) OR created_by IN (SELECT username FROM user_bans))`, [], () => {});
-    db.run(`DELETE FROM game_members WHERE room_code IN (SELECT code FROM game_rooms WHERE (created_by NOT IN (SELECT username FROM users) OR created_by IN (SELECT username FROM user_bans)))`, [], () => {});
-    db.run(`DELETE FROM game_rooms WHERE (created_by NOT IN (SELECT username FROM users) OR created_by IN (SELECT username FROM user_bans))`, [], () => {});
+    db.run(`DELETE FROM cinema_members WHERE room_code IN (SELECT code FROM cinema_rooms WHERE (LOWER(created_by) NOT IN (SELECT LOWER(username) FROM users) OR LOWER(created_by) IN (SELECT LOWER(username) FROM user_bans)))`, [], () => {});
+    db.run(`DELETE FROM cinema_rooms WHERE (LOWER(created_by) NOT IN (SELECT LOWER(username) FROM users) OR LOWER(created_by) IN (SELECT LOWER(username) FROM user_bans))`, [], () => {});
+    db.run(`DELETE FROM game_members WHERE room_code IN (SELECT code FROM game_rooms WHERE (LOWER(created_by) NOT IN (SELECT LOWER(username) FROM users) OR LOWER(created_by) IN (SELECT LOWER(username) FROM user_bans)))`, [], () => {});
+    db.run(`DELETE FROM game_rooms WHERE (LOWER(created_by) NOT IN (SELECT LOWER(username) FROM users) OR LOWER(created_by) IN (SELECT LOWER(username) FROM user_bans))`, [], () => {});
     db.all(
-      `SELECT r.*, (SELECT COUNT(*) FROM cinema_members m WHERE m.room_code = r.code) as member_count FROM cinema_rooms r WHERE r.is_public = 1 AND EXISTS (SELECT 1 FROM users u WHERE u.username = r.created_by) AND NOT EXISTS (SELECT 1 FROM user_bans b WHERE b.username = r.created_by) ORDER BY r.last_active DESC LIMIT 30`,
+      `SELECT r.*, (SELECT COUNT(*) FROM cinema_members m WHERE m.room_code = r.code) as member_count FROM cinema_rooms r WHERE r.is_public = 1 AND EXISTS (SELECT 1 FROM users u WHERE LOWER(u.username) = LOWER(r.created_by)) AND NOT EXISTS (SELECT 1 FROM user_bans b WHERE LOWER(b.username) = LOWER(r.created_by)) ORDER BY r.last_active DESC LIMIT 30`,
       [],
       (_e: any, rows: any[]) => {
         socket.emit("cinema_rooms_list", { rooms: rows || [] });
