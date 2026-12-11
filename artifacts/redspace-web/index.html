@@ -1493,6 +1493,7 @@ img[src=""]{display:none;}
 <div id="lightbox" onclick="closeLightbox()">
   <img id="lightbox-img" style="display:none;" draggable="false">
   <video id="lightbox-vid" controls style="display:none;" playsinline></video>
+  <button id="lightbox-save" onclick="event.stopPropagation();saveLightboxMedia()" style="position:fixed;bottom:max(28px,env(safe-area-inset-bottom,28px));left:50%;transform:translateX(-50%);background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.35);color:#fff;font-size:15px;font-weight:700;cursor:pointer;padding:12px 26px;border-radius:999px;z-index:9001;touch-action:manipulation;">⬇ Salvar</button>
   <button onclick="closeLightbox()" style="position:fixed;top:max(20px,env(safe-area-inset-top,20px));right:max(20px,env(safe-area-inset-right,20px));background:rgba(0,0,0,.5);border:none;color:#fff;font-size:28px;cursor:pointer;width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;z-index:9001;touch-action:manipulation;">✕</button>
 </div>
 
@@ -5039,6 +5040,7 @@ function copyPendingMsg(e){
 
 // ====== LIGHTBOX ======
 function openLightbox(src,type){
+  _lightboxSrc=src;
   const img=document.getElementById('lightbox-img');
   const vid=document.getElementById('lightbox-vid');
   if(type==='video'||src.match(/\.(mp4|webm|ogg)(\?|$)/i)){
@@ -5050,6 +5052,25 @@ function openLightbox(src,type){
   }
   document.getElementById('lightbox').style.display='flex';
   if(!_navRestoring && !_navSameState(_navCurrent,{s:'lightbox'})) _navPush({s:'lightbox',src:src,type:type});
+}
+let _lightboxSrc='';
+async function saveLightboxMedia(){
+  if(!_lightboxSrc)return;
+  const url=mediaUrl(_lightboxSrc);
+  try{
+    const r=await fetch(url); if(!r.ok)throw 0;
+    const blob=await r.blob();
+    const ext=(blob.type.split('/')[1]||'jpg').replace('jpeg','jpg');
+    const name='redspace_'+Date.now()+'.'+ext;
+    const file=new File([blob],name,{type:blob.type});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      await navigator.share({files:[file]}); return;
+    }
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    showToast('Salvando imagem…','success');
+  }catch(e){ if(e&&e.name==='AbortError')return; window.open(url,'_blank'); }
 }
 function closeLightbox(){
   const _wasOpen=document.getElementById('lightbox').style.display!=='none';
