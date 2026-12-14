@@ -8,6 +8,8 @@ import android.content.BroadcastReceiver;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.net.Uri;
+import android.database.Cursor;
+import android.provider.Settings;
 import android.os.Build;
 import android.os.Environment;
 import android.media.projection.MediaProjection;
@@ -70,6 +72,18 @@ public class RedspaceCallsPlugin extends Plugin {
             String url = call.getString("url", "");
             if (url == null || url.isEmpty()) { call.reject("url vazia"); return; }
             Context ctx = getContext();
+            // Android 8+: sem a autorizacao "instalar apps desconhecidos"
+            // para o Redspace, o instalador e bloqueado ao fim do download.
+            // Abrir a tela certa das configuracoes e avisar a tela do app.
+            if (Build.VERSION.SDK_INT >= 26
+                    && !ctx.getPackageManager().canRequestPackageInstalls()) {
+                Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + ctx.getPackageName()));
+                settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                ctx.startActivity(settings);
+                call.reject("permissao_instalar");
+                return;
+            }
             DownloadManager dm = (DownloadManager) ctx.getSystemService(Context.DOWNLOAD_SERVICE);
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
             req.setTitle("Redspace");
@@ -84,6 +98,13 @@ public class RedspaceCallsPlugin extends Plugin {
                     if (done != id) return;
                     try { c.unregisterReceiver(this); } catch (Exception ignored) {}
                     try {
+                        // So abrir o instalador se o download deu certo.
+                        Cursor cur = dm.query(new DownloadManager.Query().setFilterById(id));
+                        boolean ok = cur != null && cur.moveToFirst()
+                                && cur.getInt(cur.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                                        == DownloadManager.STATUS_SUCCESSFUL;
+                        if (cur != null) cur.close();
+                        if (!ok) return;
                         Uri uri = dm.getUriForDownloadedFile(id);
                         if (uri != null) {
                             Intent install = new Intent(Intent.ACTION_VIEW);

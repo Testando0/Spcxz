@@ -9868,7 +9868,11 @@ async function downloadUpdate(){
     setTimeout(function(){URL.revokeObjectURL(url);},60000);
     st.textContent='✅ Download concluído! Toque no arquivo baixado para instalar por cima.';
   }catch(e){
-    st.textContent='Não foi possível baixar agora. Tente de novo mais tarde.';
+    if(e&&String(e.message||e).indexOf('permissao_instalar')>=0){
+      st.textContent='⚙️ Na tela que abriu, permita o Redspace instalar apps. Depois volte aqui e toque em Atualizar de novo.';
+    }else{
+      st.textContent='Não foi possível baixar agora. Tente de novo mais tarde.';
+    }
     btn.style.display='block';
   }
 }
