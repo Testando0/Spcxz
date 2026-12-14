@@ -9597,7 +9597,7 @@ window.onload=function(){
   if(window.visualViewport){
     var _crsFit=function(){var crs=document.getElementById('cinema-room-screen');if(crs&&crs.style.display==='flex'){crs.style.height=window.visualViewport.height+'px';crs.style.top=window.visualViewport.offsetTop+'px';crs.style.bottom='auto';}};
     window.visualViewport.addEventListener('scroll',_crsFit);
-    document.addEventListener('focusin',function(e){if(e.target&&(e.target.id==='cinema-chat-input'||e.target.id==='cinema-search-input')){setTimeout(_crsFit,60);setTimeout(_crsFit,300);setTimeout(_crsFit,600);}});
+    document.addEventListener('focusin',function(e){if(e.target&&(e.target.id==='cinema-chat-input'||e.target.id==='cinema-search-input')){var ceb=document.getElementById('cinema-entry-bar');if(ceb)ceb.style.marginBottom='52px';setTimeout(_crsFit,60);setTimeout(_crsFit,300);setTimeout(_crsFit,600);}});document.addEventListener('focusout',function(e){if(e.target&&e.target.id==='cinema-chat-input'){var ceb=document.getElementById('cinema-entry-bar');if(ceb)ceb.style.marginBottom='';}});
     window.visualViewport.addEventListener('resize',function(){
       var kh=Math.max(0,Math.round(window.innerHeight-window.visualViewport.height));
       var cs=document.getElementById('caption-sheet');
