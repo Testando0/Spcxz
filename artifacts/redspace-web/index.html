@@ -163,7 +163,6 @@ img,video{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;}
 .call-menu button{display:flex;align-items:center;gap:11px;padding:12px 13px;border:0;border-radius:11px;background:transparent;color:#fff;font-size:13px;font-weight:800;text-align:left;cursor:pointer;}
 .call-menu button:active,.call-menu button:hover{background:rgba(255,255,255,.08);}
 .call-menu svg{width:20px;height:20px;color:var(--red2);flex-shrink:0;}
-#btn-call{width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,var(--red),rgba(var(--red-rgb),.55));box-shadow:0 4px 14px rgba(var(--red-rgb),.45);}
 .rec-dot{width:10px;height:10px;border-radius:50%;background:#e53935;flex-shrink:0;animation:recBlink 1s ease infinite;}
 @keyframes recBlink{0%,100%{opacity:1;}50%{opacity:.15;}}
 /* Audio bubble */
@@ -735,8 +734,8 @@ img[src=""]{display:none;}
       </div>
       <div style="display:flex;align-items:center;gap:2px;flex-shrink:0;padding-right:4px;">
         <div id="group-closed-indicator" class="hidden" style="background:rgba(var(--red-rgb),.15);border:1px solid rgba(var(--red-rgb),.3);padding:3px 8px;border-radius:8px;"><span style="font-size:10px;font-weight:800;color:var(--red);">🔒</span></div>
-         <button id="btn-call" onclick="toggleCallMenu(event)" title="Escolher chamada de voz ou vídeo" style="padding:0;color:#fff;border:none;cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;">
-          <svg style="width:19px;height:19px;" fill="currentColor" viewBox="0 0 24 24"><path d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
+         <button id="btn-call" onclick="toggleCallMenu(event)" title="Escolher chamada de voz ou vídeo" style="padding:8px;color:var(--text3);background:none;border:none;cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;">
+          <svg style="width:26px;height:26px;" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.6 21.5 7v10l-6-3.6"/></svg>
         </button>
       </div>
     </div>
