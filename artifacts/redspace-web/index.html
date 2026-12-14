@@ -749,6 +749,9 @@ img[src=""]{display:none;}
   <div id="group-closed-bar" class="hidden" style="background:var(--bg2);border-top:1px solid var(--border);padding:14px;text-align:center;flex-shrink:0;">
     <p style="font-size:13px;font-weight:600;color:var(--text3);">&#128274; Grupo fechado — apenas admins podem enviar mensagens</p>
   </div>
+  <div id="group-terminated-bar" class="hidden" style="background:rgba(220,38,38,.12);border-top:1px solid rgba(220,38,38,.35);padding:14px;text-align:center;flex-shrink:0;">
+    <p style="font-size:13px;font-weight:800;color:#ef4444;">⛔ Grupo encerrado por violação dos termos de uso</p>
+  </div>
   <div id="group-muted-bar" class="hidden" style="background:var(--bg2);border-top:1px solid var(--border);padding:14px;text-align:center;flex-shrink:0;">
     <p style="font-size:13px;font-weight:600;color:var(--text3);">🔇 Você foi mutado neste grupo — só um admin pode desmutar</p>
   </div>
@@ -1375,6 +1378,7 @@ img[src=""]{display:none;}
         <p style="font-size:11px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:1px;margin-bottom:12px;">Membros</p>
         <div id="group-members-list"></div>
       </div>
+      <button onclick="reportGroup()" style="width:100%;margin-top:16px;padding:14px;border-radius:16px;background:rgba(220,38,38,.1);border:1px solid rgba(220,38,38,.35);color:#ef4444;font-size:15px;font-weight:800;cursor:pointer;touch-action:manipulation;">🚨 Denunciar grupo</button>
       <button onclick="document.getElementById('group-info-modal').style.display='none'" style="width:100%;margin-top:16px;padding:14px;border-radius:16px;background:var(--bg3);border:1px solid var(--border);color:var(--text);font-size:15px;font-weight:800;cursor:pointer;touch-action:manipulation;">Fechar</button>
     </div>
   </div>
@@ -3102,6 +3106,7 @@ function initSocket(){
     if(username===me&&isGroupChat&&String(currentGroupId)===String(group_id)){updateGroupMutedUI(muted);showToast(muted?'🔇 Você foi mutado neste grupo':'🔊 Você foi desmutado',muted?'error':'success');}
   });
   socket.on('group_muted_error',()=>showToast('🔇 Você está mutado neste grupo','error'));
+  socket.on('group_terminated',({group_id})=>{if(isGroupChat&&String(currentGroupId)===String(group_id)){updateGroupTerminatedUI(1);showToast('⛔ Grupo encerrado por violação dos termos','error');}});
   socket.on('group_status_changed',({group_id,is_closed})=>{
     if(group_id===currentGroupId){
       if(currentGroupData)currentGroupData.is_closed=is_closed;
@@ -3694,7 +3699,7 @@ async function openGroupChat(groupId){
     document.getElementById('chat_online_dot').classList.add('hidden');
     document.getElementById('chat_status').textContent=`${gData.members?.length||0} membros`;
     document.getElementById('chat_status').style.color='var(--text3)';
-    updateGroupClosedUI(gData.is_closed);updateGroupMutedUI(member?.muted);
+    updateGroupClosedUI(gData.is_closed);updateGroupMutedUI(member?.muted);updateGroupTerminatedUI(gData.terminated);
   }
   socket.emit('group_mark_read',{group_id:groupId,username:me});
   const cont=document.getElementById('msg-container');
@@ -3755,6 +3760,19 @@ function updateGroupMutedUI(muted){
   const inputBar=document.getElementById('input-bar');
   if(_myGroupMuted&&isGroupChat){bar.classList.remove('hidden');inputBar.style.display='none';}
   else{bar.classList.add('hidden');if(!document.getElementById('group-closed-bar').classList.contains('hidden')===false)inputBar.style.display='flex';}
+}
+function updateGroupTerminatedUI(term){
+  const bar=document.getElementById('group-terminated-bar');
+  const inputBar=document.getElementById('input-bar');
+  if(term&&isGroupChat){bar.classList.remove('hidden');inputBar.style.display='none';document.getElementById('group-closed-bar').classList.add('hidden');document.getElementById('group-muted-bar').classList.add('hidden');}
+  else bar.classList.add('hidden');
+}
+async function reportGroup(){
+  if(!currentGroupId)return;
+  if(!confirm('Denunciar este grupo para a administração da Redspace?'))return;
+  const r=await fetch('/report-group',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reporter:me,group_id:currentGroupId})}).catch(()=>null);
+  showToast(r&&r.ok?'🚨 Denúncia enviada. Obrigado!':'Não foi possível denunciar agora.',r&&r.ok?'success':'error');
+  if(r&&r.ok)document.getElementById('group-info-modal').style.display='none';
 }
 function updateGroupClosedUI(isClosed){
   const bar=document.getElementById('group-closed-bar');
@@ -8565,12 +8583,18 @@ async function loadAdminReports(){
       </div>
       <div style="display:flex;flex-direction:column;gap:2px;margin-bottom:12px;max-height:200px;overflow-y:auto;">${msgsHtml}</div>
       <div style="display:flex;gap:8px;">
-        <button class="admin-action-btn ban" onclick="adminBanAndResolve(${JSON.stringify(r.reported).replace(/"/g,'&quot;')},${r.id},'permanent')">Banir</button>
+        ${r.group_id?`<button class="admin-action-btn ban" onclick="adminTerminateGroup('${r.group_id}',${r.id})">⛔ Encerrar grupo e banir admins</button>`:`<button class="admin-action-btn ban" onclick="adminBanAndResolve(${JSON.stringify(r.reported).replace(/"/g,'&quot;')},${r.id},'permanent')">Banir</button>`}
         <button class="admin-action-btn ban24" onclick="adminBanAndResolve(${JSON.stringify(r.reported).replace(/"/g,'&quot;')},${r.id},'24h')">Banir 24h</button>
         <button class="admin-action-btn unban" onclick="adminReportAction(${r.id},'dismissed')">Dispensar</button>
       </div>
     </div>`;
   }).join('');
+}
+async function adminTerminateGroup(groupId,reportId){
+  if(!confirm('Encerrar este grupo e banir os administradores dele?'))return;
+  const r=await fetch(`/admin/groups/${encodeURIComponent(groupId)}/terminate`,{method:'POST',headers:{'Content-Type':'application/json','x-username':me},body:'{}'}).catch(()=>null);
+  if(r&&r.ok){await adminReportAction(reportId,'resolved');showToast('⛔ Grupo encerrado e admins banidos','success');}
+  else showToast('Não foi possível encerrar o grupo','error');
 }
 async function adminReportAction(id,status){
   await fetch(`/admin/reports/${id}/action`,{method:'POST',headers:{'Content-Type':'application/json','x-username':me},body:JSON.stringify({status})});

@@ -564,6 +564,8 @@ const _pgInit = async (): Promise<void> => {
     await client.query(`ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS edited INTEGER DEFAULT 0`);
     await client.query(`ALTER TABLE groups ADD COLUMN IF NOT EXISTS antilink INTEGER DEFAULT 0`);
     await client.query(`ALTER TABLE groups ADD COLUMN IF NOT EXISTS soadm INTEGER DEFAULT 0`);
+    await client.query(`ALTER TABLE groups ADD COLUMN IF NOT EXISTS terminated INTEGER DEFAULT 0`);
+    await client.query(`ALTER TABLE reports ADD COLUMN IF NOT EXISTS group_id TEXT DEFAULT NULL`);
     await client.query(`ALTER TABLE group_messages ADD COLUMN IF NOT EXISTS file_name TEXT DEFAULT ''`);
     await client.query(`
       CREATE TABLE IF NOT EXISTS poll_votes (
@@ -4417,11 +4419,15 @@ io.on("connection", (socket: any) => {
     const captionText = (data.caption || "").trim();
 
     // Portão único de moderação ANTES de comando/@kuromi/inserção.
-    db.get(`SELECT is_closed, antilink, soadm FROM groups WHERE group_id = ?`, [data.group_id], (_err: any, group: any) => {
+    db.get(`SELECT is_closed, antilink, soadm, terminated FROM groups WHERE group_id = ?`, [data.group_id], (_err: any, group: any) => {
       if (_err || !group) return;
       db.get(`SELECT role, muted FROM group_members WHERE group_id = ? AND username = ?`, [data.group_id, data.sender], (_err2: any, member: any) => {
         if (!member) return;
         const isAdmin = member.role === "admin";
+        if (group.terminated) {
+          if (onlineUsers.has(data.sender)) onlineUsers.get(data.sender)!.forEach((sid) => io.to(sid).emit("group_terminated", { group_id: data.group_id }));
+          return;
+        }
         if (member.muted && !isAdmin) {
           if (onlineUsers.has(data.sender)) onlineUsers.get(data.sender)!.forEach((sid) => io.to(sid).emit("group_muted_error", { group_id: data.group_id }));
           return;
@@ -6530,6 +6536,47 @@ app.post("/report", (req, res) => {
       );
     }
   );
+});
+
+app.post("/report-group", (req, res) => {
+  const { reporter, group_id } = req.body || {};
+  if (!reporter || !group_id) return void res.status(400).json({ error: "Campos obrigatórios" });
+  const now = new Date().toISOString();
+  db.get(`SELECT name FROM groups WHERE group_id = ?`, [group_id], (_e: any, g: any) => {
+    if (!g) return void res.status(404).json({ error: "Grupo não encontrado" });
+    db.all(`SELECT sender, content, time FROM group_messages WHERE group_id = ? ORDER BY time DESC LIMIT 50`, [group_id],
+      (_e2: any, msgs: any[]) => {
+        const mapped = (msgs || []).reverse().map((m: any) => ({ s: m.sender, c: m.content, time: m.time }));
+        db.run(`INSERT INTO reports (reporter, reported, messages_json, created_at, status, group_id) VALUES (?, ?, ?, ?, 'pending', ?)`,
+          [String(reporter).toLowerCase(), "grupo:" + g.name, JSON.stringify(mapped), now, group_id],
+          (err: any) => { if (err) return void res.status(500).json({ error: err.message }); res.json({ ok: true }); });
+      });
+  });
+});
+
+app.post("/admin/groups/:groupId/terminate", requireVerified, (req, res) => {
+  const gid = req.params.groupId;
+  const adminUser = (req as any).adminUser?.username || (req as any).sessionUser || "admin";
+  db.get(`SELECT name FROM groups WHERE group_id = ?`, [gid], (_e: any, g: any) => {
+    if (!g) return void res.status(404).json({ error: "Grupo não encontrado" });
+    db.run(`UPDATE groups SET terminated = 1 WHERE group_id = ?`, [gid], () => {
+      db.all(`SELECT username FROM group_members WHERE group_id = ? AND role = 'admin'`, [gid], async (_e2: any, admins: any[]) => {
+        const now = new Date().toISOString();
+        for (const a of admins || []) {
+          const un = String(a.username).toLowerCase();
+          if (un === "kuromi" || un === "crisalida" || un === String(adminUser).toLowerCase()) continue;
+          await pool.query(`DELETE FROM user_bans WHERE username = $1`, [un]).catch(() => {});
+          await pool.query(`INSERT INTO user_bans (username, reason, ban_type, expires_at, banned_by, created_at) VALUES ($1,$2,'permanent',NULL,$3,$4)`,
+            [un, "Administrador de grupo encerrado por violação dos termos", adminUser, now]).catch(() => {});
+          _closeRoomsOf(un);
+          if (onlineUsers.has(un)) onlineUsers.get(un)!.forEach((sid) => io.to(sid).emit("force_logout", { reason: "banned" }));
+        }
+        insertGroupMsg({ group_id: gid, sender: "kuromi", content: "⛔ Este grupo foi encerrado por violação dos termos de uso.", type: "text" });
+        io.emit("group_terminated", { group_id: gid });
+        res.json({ ok: true });
+      });
+    });
+  });
 });
 
 // ── Ban status check ───────────────────────────────────────────────────────
