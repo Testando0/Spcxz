@@ -1179,12 +1179,6 @@ img[src=""]{display:none;}
         </div>
         <button onclick="cinemaCancelReply()" style="background:none;border:none;color:rgba(255,255,255,.4);cursor:pointer;font-size:18px;padding:2px;line-height:1;touch-action:manipulation;">×</button>
       </div>
-      <div id="cinema-entry-bar" class="safe-b" style="background:rgba(5,5,5,.97);border-top:1px solid rgba(255,255,255,.06);padding:7px 10px;display:flex;gap:7px;align-items:center;flex-shrink:0;">
-        <textarea id="cinema-chat-input" placeholder="Mensagem..." rows="1" style="flex:1;min-width:0;width:0;box-sizing:border-box;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:8px 14px;color:var(--text);font-size:13px;outline:none;-webkit-user-select:text;user-select:text;resize:none;overflow-y:hidden;line-height:1.4;max-height:80px;font-family:inherit;" onfocus="this.style.borderColor='rgba(var(--red-rgb),.5)'" onblur="this.style.borderColor='rgba(255,255,255,.1)'" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();cinemaSendChat();}else if(event.key==='Enter'&&!event.shiftKey&&this.value.trim()){}" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,80)+'px'"></textarea>
-        <button onclick="cinemaSendChat()" style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#e53935,#8f1414);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;touch-action:manipulation;align-self:flex-end;">
-          <svg style="width:16px;height:16px;" fill="none" stroke="#fff" viewBox="0 0 24 24" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-        </button>
-      </div>
     </div>
 
     <!-- Queue tab -->
@@ -1199,6 +1193,12 @@ img[src=""]{display:none;}
     </div>
 
   </div>
+      <div id="cinema-entry-bar" class="safe-b" style="background:rgba(5,5,5,.97);border-top:1px solid rgba(255,255,255,.06);padding:7px 10px;display:flex;gap:7px;align-items:center;flex-shrink:0;">
+        <textarea id="cinema-chat-input" placeholder="Mensagem..." rows="1" style="flex:1;min-width:0;width:0;box-sizing:border-box;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:8px 14px;color:var(--text);font-size:13px;outline:none;-webkit-user-select:text;user-select:text;resize:none;overflow-y:hidden;line-height:1.4;max-height:80px;font-family:inherit;" onfocus="this.style.borderColor='rgba(var(--red-rgb),.5)'" onblur="this.style.borderColor='rgba(255,255,255,.1)'" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();cinemaSendChat();}else if(event.key==='Enter'&&!event.shiftKey&&this.value.trim()){}" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,80)+'px'"></textarea>
+        <button onclick="cinemaSendChat()" style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#e53935,#8f1414);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;touch-action:manipulation;align-self:flex-end;">
+          <svg style="width:16px;height:16px;" fill="none" stroke="#fff" viewBox="0 0 24 24" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+        </button>
+      </div>
 </div>
 
 <!-- ===== CINEMA SIDE PANEL (Membros + Convidar) ===== -->
@@ -6963,6 +6963,8 @@ function switchCinemaTab(tab){
     if(el)el.style.display=t===tab?'flex':'none';
     if(btn)btn.classList.toggle('active',t===tab);
   });
+  var ceb=document.getElementById('cinema-entry-bar');
+  if(ceb&&(tab==='chat'||tab==='queue'))ceb.style.display=tab==='chat'?'flex':'none';
 }
 
 function toggleCinemaSidePanel(){
