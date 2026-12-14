@@ -40,6 +40,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Stamp build time (checagem de atualizacao)
+        run: sed -i "s/__BUILD_TIME__/$(date +%s)/" artifacts/redspace-web/index.html
+
       - name: Build web (Capacitor webDir = dist/public)
         working-directory: artifacts/redspace-web
         run: pnpm run build

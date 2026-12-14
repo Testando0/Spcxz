@@ -9837,7 +9837,7 @@ window.onload=function(){
   </div>
 </div>
 <script>
-var _updateUrl=null;
+var _updateUrl=null;var _BUILD_TIME=__BUILD_TIME__;
 async function openUpdates(){
   var m=document.getElementById('updates-modal');m.style.display='flex';
   var st=document.getElementById('updates-status'),btn=document.getElementById('updates-btn');
@@ -9847,10 +9847,9 @@ async function openUpdates(){
     var d=await r.json();
     var a=(d.assets||[]).find(function(x){return x.name==='app-debug.apk';});
     if(!a)throw new Error('sem asset');
-    var cur=localStorage.getItem('apkAssetId');
-    if(!cur){localStorage.setItem('apkAssetId',String(a.id));st.textContent='✅ Você está usando a versão mais recente.';return;}
-    if(String(a.id)===cur){st.textContent='✅ Você está usando a versão mais recente.';}
-    else{_updateUrl=a.browser_download_url;st.textContent='🎉 Tem uma atualização disponível!';btn.style.display='block';}
+    var assetTime=Math.floor(new Date(a.updated_at).getTime()/1000);
+    if(!_BUILD_TIME||assetTime<=_BUILD_TIME+180){st.textContent='✅ Você está usando a versão mais recente.';}
+    else{_updateUrl=API_BASE+'/api/app-update';st.textContent='🎉 Tem uma atualização disponível!';btn.style.display='block';}
   }catch(e){st.textContent='Não foi possível verificar agora. Tente de novo mais tarde.';}
 }
 async function downloadUpdate(){

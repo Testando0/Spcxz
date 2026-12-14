@@ -5391,7 +5391,7 @@ async function _sessionUser(token: any): Promise<string | null> {
   ).catch(() => ({ rows: [] as any[] }));
   return r.rows[0]?.username || null;
 }
-const _PUBLIC_PATHS = ["/login", "/register", "/logout", "/api/healthz", "/api/mp/webhook", "/api/vip/retorno"];
+const _PUBLIC_PATHS = ["/login", "/register", "/logout", "/api/healthz", "/api/mp/webhook", "/api/vip/retorno", "/api/app-update"];
 app.use(async (req: any, res, next) => {
   const t = req.headers["x-session-token"];
   if (t) req.sessionUser = await _sessionUser(t);
@@ -6992,6 +6992,17 @@ app.post("/api/mp/webhook", async (req: any, res: any) => {
   } catch (e) { console.error("[mp] webhook error", e); }
 });
 
+app.get("/api/app-update", async (_req, res) => {
+  try {
+    const r = await fetch("https://github.com/Testando0/Spcxz/releases/download/latest/app-debug.apk");
+    if (!r.ok || !r.body) return void res.status(502).json({ error: "update_unavailable" });
+    res.setHeader("Content-Type", "application/vnd.android.package-archive");
+    res.setHeader("Content-Disposition", 'attachment; filename="Redspace.apk"');
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.setHeader("Content-Length", String(buf.length));
+    res.end(buf);
+  } catch { res.status(502).json({ error: "update_unavailable" }); }
+});
 app.get("/api/healthz", (_req, res) => {
   res.json({ ok: true });
 });
