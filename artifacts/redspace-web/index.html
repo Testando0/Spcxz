@@ -9839,11 +9839,16 @@ async function openUpdates(){
   var st=document.getElementById('updates-status'),btn=document.getElementById('updates-btn');
   st.textContent='Verificando...';btn.style.display='none';_updateUrl=null;
   try{
-    var r=await fetch('https://api.github.com/repos/Testando0/Spcxz/releases/tags/latest',{headers:{'Accept':'application/vnd.github+json'}});
-    var d=await r.json();
-    var a=(d.assets||[]).find(function(x){return x.name==='app-debug.apk';});
-    if(!a)throw new Error('sem asset');
-    var assetTime=Math.floor(new Date(a.updated_at).getTime()/1000);
+    var d=null;
+    for(var i=0;i<3&&!d;i++){
+      try{
+        var r=await fetch(API_BASE+'/api/app-version');
+        if(r.ok)d=await r.json();
+      }catch(e){}
+      if(!d)await new Promise(function(res){setTimeout(res,1500);});
+    }
+    if(!d||!d.updated_at)throw new Error('sem versao');
+    var assetTime=Math.floor(new Date(d.updated_at).getTime()/1000);
     if(!_BUILD_TIME||assetTime<=_BUILD_TIME+180){st.textContent='✅ Você está usando a versão mais recente.';}
     else{_updateUrl=API_BASE+'/api/app-update';st.textContent='🎉 Tem uma atualização disponível!';btn.style.display='block';}
   }catch(e){st.textContent='Não foi possível verificar agora. Tente de novo mais tarde.';}

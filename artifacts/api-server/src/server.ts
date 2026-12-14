@@ -5391,7 +5391,7 @@ async function _sessionUser(token: any): Promise<string | null> {
   ).catch(() => ({ rows: [] as any[] }));
   return r.rows[0]?.username || null;
 }
-const _PUBLIC_PATHS = ["/login", "/register", "/logout", "/api/healthz", "/api/mp/webhook", "/api/vip/retorno", "/api/app-update"];
+const _PUBLIC_PATHS = ["/login", "/register", "/logout", "/api/healthz", "/api/mp/webhook", "/api/vip/retorno", "/api/app-update", "/api/app-version"];
 app.use(async (req: any, res, next) => {
   const t = req.headers["x-session-token"];
   if (t) req.sessionUser = await _sessionUser(t);
@@ -6992,6 +6992,22 @@ app.post("/api/mp/webhook", async (req: any, res: any) => {
   } catch (e) { console.error("[mp] webhook error", e); }
 });
 
+let _appVersionCache: { at: number; updated_at: string } | null = null;
+app.get("/api/app-version", async (_req, res) => {
+  try {
+    if (_appVersionCache && Date.now() - _appVersionCache.at < 60000) {
+      return void res.json({ updated_at: _appVersionCache.updated_at });
+    }
+    const r = await fetch("https://api.github.com/repos/Testando0/Spcxz/releases/tags/latest", {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "Redspace" },
+    });
+    const d: any = await r.json();
+    const a = (d.assets || []).find((x: any) => x.name === "app-debug.apk");
+    if (!a) return void res.status(502).json({ error: "sem_asset" });
+    _appVersionCache = { at: Date.now(), updated_at: a.updated_at };
+    res.json({ updated_at: a.updated_at });
+  } catch { res.status(502).json({ error: "verificacao_falhou" }); }
+});
 app.get("/api/app-update", async (_req, res) => {
   try {
     const r = await fetch("https://github.com/Testando0/Spcxz/releases/download/latest/app-debug.apk");
