@@ -3,7 +3,13 @@ package com.redspace.calls;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
 import android.os.Handler;
@@ -54,6 +60,48 @@ public class RedspaceCallsPlugin extends Plugin {
         } catch (Exception ignored) {
             // Sem o rastreador, o serviço nativo assume que o app não está
             // visível e toca — comportamento seguro por padrão.
+        }
+    }
+
+
+    @PluginMethod
+    public void downloadUpdate(PluginCall call) {
+        try {
+            String url = call.getString("url", "");
+            if (url == null || url.isEmpty()) { call.reject("url vazia"); return; }
+            Context ctx = getContext();
+            DownloadManager dm = (DownloadManager) ctx.getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            req.setTitle("Redspace");
+            req.setDescription("Baixando atualização...");
+            req.setMimeType("application/vnd.android.package-archive");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "Redspace.apk");
+            final long id = dm.enqueue(req);
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    long done = i.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                    if (done != id) return;
+                    try { c.unregisterReceiver(this); } catch (Exception ignored) {}
+                    try {
+                        Uri uri = dm.getUriForDownloadedFile(id);
+                        if (uri != null) {
+                            Intent install = new Intent(Intent.ACTION_VIEW);
+                            install.setDataAndType(uri, "application/vnd.android.package-archive");
+                            install.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            c.startActivity(install);
+                        }
+                    } catch (Exception ignored) {}
+                }
+            };
+            if (Build.VERSION.SDK_INT >= 33) {
+                ctx.registerReceiver(receiver, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE), Context.RECEIVER_EXPORTED);
+            } else {
+                ctx.registerReceiver(receiver, new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE));
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("download falhou");
         }
     }
 

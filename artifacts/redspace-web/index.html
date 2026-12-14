@@ -9854,6 +9854,12 @@ async function downloadUpdate(){
   var st=document.getElementById('updates-status'),btn=document.getElementById('updates-btn');
   btn.style.display='none';st.textContent='⬇️ Baixando a atualização...';
   try{
+    var plugin=window.Capacitor&&window.Capacitor.registerPlugin?window.Capacitor.registerPlugin('RedspaceCalls'):null;
+    if(plugin&&plugin.downloadUpdate){
+      await plugin.downloadUpdate({url:_updateUrl});
+      st.textContent='⬇️ Baixando... quando terminar, o instalador abre sozinho.';
+      return;
+    }
     var r=await fetch(_updateUrl);
     if(!r.ok)throw new Error('download');
     var blob=await r.blob();
