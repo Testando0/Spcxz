@@ -407,7 +407,7 @@ img[src=""]{display:none;}
 @keyframes cinePop{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
 #cinema-screen,#cinema-room-screen{background:radial-gradient(120% 60% at 50% -10%,rgba(var(--red-rgb),.28),transparent 60%),radial-gradient(90% 50% at 85% 110%,rgba(120,40,200,.18),transparent 60%),#050505!important;}
 #cinema-room-screen{animation:cinemaIn .35s cubic-bezier(.22,1,.36,1) both;}
-#cinema-player-wrap{width:auto!important;margin:10px 12px 4px;border-radius:20px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.09),0 0 42px rgba(var(--red-rgb),.35);animation:cineGlow 3.2s ease-in-out infinite;}
+#cinema-player-wrap{width:auto!important;aspect-ratio:16/9;margin:10px 12px 4px;border-radius:20px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.09),0 0 42px rgba(var(--red-rgb),.35);animation:cineGlow 3.2s ease-in-out infinite;}
 #cinema-no-video{background:radial-gradient(80% 90% at 50% 40%,rgba(var(--red-rgb),.22),#070707 70%)!important;}
 #cinema-no-video>div:first-child,#cinema-no-video>span:first-child{animation:cineFloat 2.6s ease-in-out infinite;display:inline-block;}
 #cinema-room-title{background:linear-gradient(90deg,#fff,#ffb3b3,#fff);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent!important;animation:cineShine 4s linear infinite;}
@@ -419,7 +419,7 @@ img[src=""]{display:none;}
 .cinema-chat-bubble{background:rgba(255,255,255,.09)!important;border:1px solid rgba(255,255,255,.07);border-radius:16px!important;animation:cinePop .25s ease both!important;}
 .cinema-chat-bubble.me{background:linear-gradient(135deg,rgba(var(--red-rgb),.55),rgba(var(--red-rgb),.28))!important;border-color:rgba(var(--red-rgb),.45)!important;}
 .cinema-room-tab{border-radius:999px;margin:4px 3px;border-bottom:none!important;transition:all .25s!important;}
-.cinema-room-tab.active{background:linear-gradient(135deg,var(--red),#8f1414);color:#fff!important;box-shadow:0 6px 18px rgba(var(--red-rgb),.45);}
+.cinema-room-tab.active{background:linear-gradient(135deg,#e53935,#8f1414);color:#fff!important;box-shadow:0 6px 18px rgba(var(--red-rgb),.45);}
 .cinema-tab{transition:all .25s!important;}
 .cinema-code-badge{animation:cineGlow 2.4s ease-in-out infinite;}
 .cinema-search-result{border-radius:16px!important;animation:cinePop .3s ease both!important;}
@@ -1149,7 +1149,7 @@ img[src=""]{display:none;}
   <div id="cinema-search-bar" style="display:none;padding:8px 12px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;">
     <div style="display:flex;gap:8px;">
       <input id="cinema-search-input" placeholder="🔍 Buscar vídeo no YouTube..." style="flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:8px 14px;color:var(--text);font-size:14px;outline:none;" onkeydown="if(event.key==='Enter')cinemaSearch()" onfocus="this.style.borderColor='var(--red)'" onblur="this.style.borderColor='var(--border)'">
-      <button onclick="cinemaSearch()" style="padding:8px 14px;background:var(--red);border:none;border-radius:12px;color:#fff;font-weight:800;cursor:pointer;touch-action:manipulation;white-space:nowrap;">Buscar</button>
+      <button onclick="cinemaSearch()" style="padding:8px 16px;background:linear-gradient(135deg,#e53935,#8f1414);box-shadow:0 6px 18px rgba(198,40,40,.45);border:none;border-radius:12px;color:#fff;font-weight:800;cursor:pointer;touch-action:manipulation;white-space:nowrap;">Buscar</button>
     </div>
   </div>
   <div id="cinema-search-results" style="display:none;max-height:200px;overflow-y:auto;background:var(--bg2);border-bottom:1px solid var(--border);padding:8px;flex-shrink:0;"></div>
@@ -1158,7 +1158,7 @@ img[src=""]{display:none;}
   <div style="display:flex;background:var(--bg2);border-bottom:1px solid rgba(255,255,255,.06);flex-shrink:0;">
     <button class="cinema-room-tab active" id="crt-chat" onclick="switchCinemaTab('chat')">💬 Chat</button>
     <button class="cinema-room-tab" id="crt-queue" onclick="switchCinemaTab('queue')" style="position:relative;">
-      📋 Fila<span id="cinema-queue-badge" style="display:none;position:absolute;top:6px;right:8px;background:var(--red);color:#fff;font-size:9px;font-weight:900;min-width:14px;height:14px;border-radius:7px;align-items:center;justify-content:center;padding:0 3px;"></span>
+      📋 Fila<span id="cinema-queue-badge" style="display:none;position:absolute;top:6px;right:8px;background:#c62828;color:#fff;font-size:9px;font-weight:900;min-width:14px;height:14px;border-radius:7px;align-items:center;justify-content:center;padding:0 3px;"></span>
     </button>
   </div>
 
