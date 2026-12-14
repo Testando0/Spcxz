@@ -1074,7 +1074,7 @@ img[src=""]{display:none;}
         </button>
       </div>
       <p id="cinema-type-desc" style="font-size:12px;color:var(--text3);text-align:center;">Sala pública — qualquer pessoa pode entrar e aparecer na lista</p>
-      <button onclick="createCinemaRoom()" class="btn-r" style="font-size:16px;padding:16px;">
+      <button onclick="createCinemaRoom()" class="btn-r" style="font-size:16px;padding:16px;background:linear-gradient(135deg,#e53935,#8f1414);box-shadow:0 8px 24px rgba(198,40,40,.45);">
         🎬 Criar Sala
       </button>
     </div>
@@ -1086,7 +1086,7 @@ img[src=""]{display:none;}
     <h3 style="font-size:18px;font-weight:800;text-align:center;">Entrar com Código</h3>
     <p style="font-size:13px;color:var(--text3);text-align:center;">Digite o código da sala compartilhado por um amigo</p>
     <input id="cinema-join-code" placeholder="Ex: REDAB123" class="inp" maxlength="8" style="font-size:22px;font-weight:900;letter-spacing:4px;text-transform:uppercase;text-align:center;font-family:monospace;" oninput="this.value=this.value.toUpperCase()">
-    <button onclick="joinCinemaByCode()" class="btn-r" style="width:100%;font-size:16px;padding:16px;">
+    <button onclick="joinCinemaByCode()" class="btn-r" style="width:100%;font-size:16px;padding:16px;background:linear-gradient(135deg,#e53935,#8f1414);box-shadow:0 8px 24px rgba(198,40,40,.45);">
       🚀 Entrar na Sala
     </button>
   </div>
@@ -9614,6 +9614,11 @@ window.onload=function(){
           sv.style.bottom='';
         }
         sv.style.paddingBottom='';
+      }
+      var crs=document.getElementById('cinema-room-screen');
+      if(crs&&crs.style.display!=='none'){
+        if(kh>80){crs.style.height=window.visualViewport.height+'px';crs.style.top=window.visualViewport.offsetTop+'px';crs.style.bottom='auto';}
+        else{crs.style.height='';crs.style.top='';crs.style.bottom='';}
       }
       var ib=document.getElementById('input-bar');
       if(ib)ib.style.paddingBottom=kh>80?kh+'px':'';
