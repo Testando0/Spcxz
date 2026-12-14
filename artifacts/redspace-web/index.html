@@ -406,7 +406,7 @@ img[src=""]{display:none;}
 @keyframes cineShine{0%{background-position:-200% 0}100%{background-position:200% 0}}
 @keyframes cinePop{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
 #cinema-screen,#cinema-room-screen{background:radial-gradient(120% 60% at 50% -10%,rgba(var(--red-rgb),.28),transparent 60%),radial-gradient(90% 50% at 85% 110%,rgba(120,40,200,.18),transparent 60%),#050505!important;}
-#cinema-room-screen{animation:cinemaIn .35s cubic-bezier(.22,1,.36,1) both;}
+#cinema-room-screen{animation:cinemaIn .35s cubic-bezier(.22,1,.36,1) both;height:100dvh;}
 #cinema-player-wrap{width:auto!important;aspect-ratio:16/9;margin:10px 12px 4px;border-radius:20px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.75),0 0 0 1px rgba(255,255,255,.09),0 0 42px rgba(var(--red-rgb),.35);animation:cineGlow 3.2s ease-in-out infinite;}
 #cinema-no-video{background:radial-gradient(80% 90% at 50% 40%,rgba(var(--red-rgb),.22),#070707 70%)!important;}
 #cinema-no-video>div:first-child,#cinema-no-video>span:first-child{animation:cineFloat 2.6s ease-in-out infinite;display:inline-block;}
@@ -1148,7 +1148,7 @@ img[src=""]{display:none;}
   <!-- Search bar -->
   <div id="cinema-search-bar" style="display:none;padding:8px 12px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;">
     <div style="display:flex;gap:8px;">
-      <input id="cinema-search-input" placeholder="🔍 Buscar vídeo no YouTube..." style="flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:8px 14px;color:var(--text);font-size:14px;outline:none;" onkeydown="if(event.key==='Enter')cinemaSearch()" onfocus="this.style.borderColor='var(--red)'" onblur="this.style.borderColor='var(--border)'">
+      <input id="cinema-search-input" placeholder="🔍 Buscar vídeo no YouTube..." style="flex:1;min-width:0;width:0;box-sizing:border-box;background:var(--bg3);border:1px solid var(--border);border-radius:12px;padding:8px 14px;color:var(--text);font-size:14px;outline:none;" onkeydown="if(event.key==='Enter')cinemaSearch()" onfocus="this.style.borderColor='var(--red)'" onblur="this.style.borderColor='var(--border)'">
       <button onclick="cinemaSearch()" style="padding:8px 16px;background:linear-gradient(135deg,#e53935,#8f1414);box-shadow:0 6px 18px rgba(198,40,40,.45);border:none;border-radius:12px;color:#fff;font-weight:800;cursor:pointer;touch-action:manipulation;white-space:nowrap;">Buscar</button>
     </div>
   </div>
@@ -1180,8 +1180,8 @@ img[src=""]{display:none;}
         <button onclick="cinemaCancelReply()" style="background:none;border:none;color:rgba(255,255,255,.4);cursor:pointer;font-size:18px;padding:2px;line-height:1;touch-action:manipulation;">×</button>
       </div>
       <div class="safe-b" style="background:rgba(5,5,5,.97);border-top:1px solid rgba(255,255,255,.06);padding:7px 10px;display:flex;gap:7px;align-items:center;flex-shrink:0;">
-        <textarea id="cinema-chat-input" placeholder="Mensagem..." rows="1" style="flex:1;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:8px 14px;color:var(--text);font-size:13px;outline:none;-webkit-user-select:text;user-select:text;resize:none;overflow-y:hidden;line-height:1.4;max-height:80px;font-family:inherit;" onfocus="this.style.borderColor='rgba(var(--red-rgb),.5)'" onblur="this.style.borderColor='rgba(255,255,255,.1)'" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();cinemaSendChat();}else if(event.key==='Enter'&&!event.shiftKey&&this.value.trim()){}" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,80)+'px'"></textarea>
-        <button onclick="cinemaSendChat()" style="width:36px;height:36px;border-radius:50%;background:var(--red);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;touch-action:manipulation;align-self:flex-end;">
+        <textarea id="cinema-chat-input" placeholder="Mensagem..." rows="1" style="flex:1;min-width:0;width:0;box-sizing:border-box;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:8px 14px;color:var(--text);font-size:13px;outline:none;-webkit-user-select:text;user-select:text;resize:none;overflow-y:hidden;line-height:1.4;max-height:80px;font-family:inherit;" onfocus="this.style.borderColor='rgba(var(--red-rgb),.5)'" onblur="this.style.borderColor='rgba(255,255,255,.1)'" onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();cinemaSendChat();}else if(event.key==='Enter'&&!event.shiftKey&&this.value.trim()){}" oninput="this.style.height='auto';this.style.height=Math.min(this.scrollHeight,80)+'px'"></textarea>
+        <button onclick="cinemaSendChat()" style="width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#e53935,#8f1414);border:none;cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0;touch-action:manipulation;align-self:flex-end;">
           <svg style="width:16px;height:16px;" fill="none" stroke="#fff" viewBox="0 0 24 24" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
       </div>
@@ -1191,7 +1191,7 @@ img[src=""]{display:none;}
     <div id="cinema-tab-queue" style="flex:1;display:none;flex-direction:column;min-height:0;">
       <div style="padding:10px 12px 8px;border-bottom:1px solid var(--border);flex-shrink:0;display:flex;align-items:center;justify-content:space-between;">
         <p style="font-size:12px;font-weight:800;color:var(--text2);">Fila de vídeos</p>
-        <button id="cinema-next-btn" onclick="cinemaPlayNext()" style="display:none;padding:5px 12px;background:var(--red);border:none;border-radius:8px;color:#fff;font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation;">▶ Próximo</button>
+        <button id="cinema-next-btn" onclick="cinemaPlayNext()" style="display:none;padding:7px 14px;background:linear-gradient(135deg,#e53935,#8f1414);border:none;border-radius:8px;color:#fff;font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation;">▶ Próximo</button>
       </div>
       <div id="cinema-queue-list" style="flex:1;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:6px;">
         <p style="font-size:12px;color:var(--text3);text-align:center;padding:24px;">Fila vazia</p>
@@ -1207,7 +1207,7 @@ img[src=""]{display:none;}
     <!-- Panel header -->
     <div style="display:flex;align-items:center;justify-content:space-between;padding:16px 16px 0;flex-shrink:0;">
       <div style="display:flex;gap:0;background:var(--bg3);border-radius:12px;padding:3px;">
-        <button id="csp-tab-members" onclick="switchCinemaSidePanelTab('members')" style="padding:6px 14px;border-radius:10px;border:none;font-size:12px;font-weight:800;cursor:pointer;background:var(--red);color:#fff;touch-action:manipulation;">👥 Membros</button>
+        <button id="csp-tab-members" onclick="switchCinemaSidePanelTab('members')" style="padding:6px 14px;border-radius:10px;border:none;font-size:12px;font-weight:800;cursor:pointer;background:linear-gradient(135deg,#e53935,#8f1414);color:#fff;touch-action:manipulation;">👥 Membros</button>
         <button id="csp-tab-invite" onclick="switchCinemaSidePanelTab('invite')" style="padding:6px 14px;border-radius:10px;border:none;font-size:12px;font-weight:800;cursor:pointer;background:none;color:var(--text3);touch-action:manipulation;">➕ Convidar</button>
       </div>
       <button onclick="toggleCinemaSidePanel()" style="width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,.08);border:none;color:var(--text3);cursor:pointer;display:flex;align-items:center;justify-content:center;touch-action:manipulation;font-size:18px;flex-shrink:0;">✕</button>
@@ -6987,12 +6987,12 @@ function switchCinemaSidePanelTab(tab){
   if(tab==='members'){
     membersPanel.style.display='flex';
     invitePanel.style.display='none';
-    if(btnM){btnM.style.background='var(--red)';btnM.style.color='#fff';}
+    if(btnM){btnM.style.background='linear-gradient(135deg,#e53935,#8f1414)';btnM.style.color='#fff';}
     if(btnI){btnI.style.background='none';btnI.style.color='var(--text3)';}
   }else{
     membersPanel.style.display='none';
     invitePanel.style.display='flex';
-    if(btnI){btnI.style.background='var(--red)';btnI.style.color='#fff';}
+    if(btnI){btnI.style.background='linear-gradient(135deg,#e53935,#8f1414)';btnI.style.color='#fff';}
     if(btnM){btnM.style.background='none';btnM.style.color='var(--text3)';}
   }
 }
@@ -7326,7 +7326,7 @@ async function cinemaSearch(){
         return`<div class="cinema-search-result" style="flex-direction:column;gap:6px;cursor:default;">
           <div style="display:flex;gap:8px;align-items:center;">${info}</div>
           <div style="display:flex;gap:6px;padding-left:2px;">
-            <button onclick="cinemaLoadVideo('${vid}','${title}','${thumb}')" style="flex:1;padding:6px;background:var(--red);border:none;border-radius:8px;color:#fff;font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation;">▶ Tocar agora</button>
+            <button onclick="cinemaLoadVideo('${vid}','${title}','${thumb}')" style="flex:1;padding:6px;background:linear-gradient(135deg,#e53935,#8f1414);border:none;border-radius:8px;color:#fff;font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation;">▶ Tocar agora</button>
             <button onclick="cinemaQueueAdd('${vid}','${title}','${thumb}')" style="flex:1;padding:6px;background:var(--bg3);border:1px solid var(--border);border-radius:8px;color:var(--text2);font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation;">+ Fila</button>
           </div>
         </div>`;
@@ -7558,7 +7558,7 @@ function filterCinemaFriends(query){
         ${f.avatar?`<img src="${mediaUrl(f.avatar)}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;flex-shrink:0;">`:`<div style="width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#2a2a2a,#1a1a1a);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;flex-shrink:0;">${(f.display_name||f.username)[0].toUpperCase()}</div>`}
         <p style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:80px;">${f.display_name||f.username}</p>
       </div>
-      <button onclick="cinemaInviteFriend(${JSON.stringify(f.username).replace(/"/g,'&quot;')})" style="padding:5px 10px;border-radius:8px;background:var(--red);color:#fff;border:none;font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation;flex-shrink:0;">Convidar</button>
+      <button onclick="cinemaInviteFriend(${JSON.stringify(f.username).replace(/"/g,'&quot;')})" style="padding:6px 12px;border-radius:999px;background:linear-gradient(135deg,#e53935,#8f1414);color:#fff;border:none;font-size:11px;font-weight:800;cursor:pointer;touch-action:manipulation;flex-shrink:0;">Convidar</button>
     </div>
   `).join('');
 }
@@ -7620,7 +7620,7 @@ async function loadCinemaInvites(){
           <p style="font-size:10px;color:var(--text3);font-family:monospace;font-weight:700;">${inv.room_code}</p>
         </div>
         <div style="display:flex;flex-direction:column;gap:6px;flex-shrink:0;">
-          <button onclick="cinemaAcceptInvite(${inv.id},'${inv.room_code}')" style="padding:6px 12px;border-radius:10px;background:var(--red);color:#fff;border:none;font-size:12px;font-weight:800;cursor:pointer;touch-action:manipulation;">Entrar</button>
+          <button onclick="cinemaAcceptInvite(${inv.id},'${inv.room_code}')" style="padding:6px 12px;border-radius:10px;background:linear-gradient(135deg,#e53935,#8f1414);color:#fff;border:none;font-size:12px;font-weight:800;cursor:pointer;touch-action:manipulation;">Entrar</button>
           <button onclick="cinemaDeclineInvite(${inv.id},this)" style="padding:6px 12px;border-radius:10px;background:var(--bg4);color:var(--text3);border:none;font-size:12px;font-weight:800;cursor:pointer;touch-action:manipulation;">Recusar</button>
         </div>
       </div>
@@ -7838,7 +7838,7 @@ function renderCinemaQueue(queue){
         </div>
         <p style="font-size:10px;color:var(--text3);">por @${suggestorName}</p>
         ${_cinemaIsOwner?`<div style="display:flex;gap:4px;">
-          <button onclick="cinemaLoadVideo('${q.video_id}','${(q.video_title||'').replace(/'/g,"\\'")}','${(q.video_thumb||'').replace(/'/g,"\\'")}');cinemaQueueRemove(${q.id})" style="flex:1;padding:4px;background:var(--red);border:none;border-radius:6px;color:#fff;font-size:10px;font-weight:800;cursor:pointer;touch-action:manipulation;">▶ Tocar</button>
+          <button onclick="cinemaLoadVideo('${q.video_id}','${(q.video_title||'').replace(/'/g,"\\'")}','${(q.video_thumb||'').replace(/'/g,"\\'")}');cinemaQueueRemove(${q.id})" style="flex:1;padding:7px;background:linear-gradient(135deg,#e53935,#8f1414);border:none;border-radius:8px;color:#fff;font-size:10px;font-weight:800;cursor:pointer;touch-action:manipulation;">▶ Tocar</button>
           <button onclick="cinemaQueueRemove(${q.id})" style="padding:4px 8px;background:rgba(255,255,255,.06);border:none;border-radius:6px;color:var(--text3);font-size:10px;cursor:pointer;touch-action:manipulation;">✕</button>
         </div>`:''}
       </div>`;
