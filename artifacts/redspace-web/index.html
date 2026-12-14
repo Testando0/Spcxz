@@ -9597,9 +9597,9 @@ window.onload=function(){
     }).catch(()=>{});
   }
   if(window.visualViewport){
-    var _crsFit=function(){var crs=document.getElementById('cinema-room-screen');if(crs&&crs.style.display==='flex'){crs.style.height=window.visualViewport.height+'px';crs.style.top=window.visualViewport.offsetTop+'px';crs.style.bottom='auto';}};
+    var _crsFit=function(){var crs=document.getElementById('cinema-room-screen');if(crs&&crs.style.display==='flex'){crs.style.height=window.visualViewport.height+'px';crs.style.top='0px';crs.style.bottom='auto';}};setInterval(_crsFit,250);
     window.visualViewport.addEventListener('scroll',_crsFit);
-    document.addEventListener('focusin',function(e){if(e.target&&(e.target.id==='cinema-chat-input'||e.target.id==='cinema-search-input')){var ceb=document.getElementById('cinema-entry-bar');if(ceb)ceb.style.transform='translateY(-38px)';var crt=document.getElementById('cinema-room-tabs');if(crt)crt.style.display='none';;setTimeout(_crsFit,60);setTimeout(_crsFit,300);setTimeout(_crsFit,600);}});document.addEventListener('focusout',function(e){if(e.target&&e.target.id==='cinema-chat-input'){var ceb=document.getElementById('cinema-entry-bar');if(ceb)ceb.style.transform='';var crt=document.getElementById('cinema-room-tabs');if(crt)crt.style.display='flex';}});
+    document.addEventListener('focusin',function(e){if(e.target&&(e.target.id==='cinema-chat-input'||e.target.id==='cinema-search-input')){var ceb=document.getElementById('cinema-entry-bar');if(ceb);setTimeout(_crsFit,60);setTimeout(_crsFit,300);setTimeout(_crsFit,600);}});document.addEventListener('focusout',function(e){if(e.target&&e.target.id==='cinema-chat-input'){var ceb=document.getElementById('cinema-entry-bar');}});
     window.visualViewport.addEventListener('resize',function(){
       var kh=Math.max(0,Math.round(window.innerHeight-window.visualViewport.height));
       var cs=document.getElementById('caption-sheet');
@@ -9623,7 +9623,7 @@ window.onload=function(){
       var crs=document.getElementById('cinema-room-screen');
       if(crs&&crs.style.display==='flex'){
         crs.style.height=window.visualViewport.height+'px';
-        crs.style.top=window.visualViewport.offsetTop+'px';
+        crs.style.top='0px';
         crs.style.bottom='auto';
       }
       var ib=document.getElementById('input-bar');
