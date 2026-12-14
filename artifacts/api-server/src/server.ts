@@ -7045,14 +7045,12 @@ app.get("/api/app-version", async (_req, res) => {
     if (_appVersionCache && Date.now() - _appVersionCache.at < 60000) {
       return void res.json({ updated_at: _appVersionCache.updated_at });
     }
-    const r = await fetch("https://api.github.com/repos/Testando0/Spcxz/releases/tags/latest", {
-      headers: { Accept: "application/vnd.github+json", "User-Agent": "Redspace" },
-    });
-    const d: any = await r.json();
-    const a = (d.assets || []).find((x: any) => x.name === "app-debug.apk");
-    if (!a) return void res.status(502).json({ error: "sem_asset" });
-    _appVersionCache = { at: Date.now(), updated_at: a.updated_at };
-    res.json({ updated_at: a.updated_at });
+    const r = await fetch("https://github.com/Testando0/Spcxz/releases/download/latest/app-debug.apk", { method: "HEAD", redirect: "follow" });
+    const lm = r.headers.get("last-modified");
+    if (!r.ok || !lm) return void res.status(502).json({ error: "sem_asset" });
+    const updated_at = new Date(lm).toISOString();
+    _appVersionCache = { at: Date.now(), updated_at };
+    res.json({ updated_at });
   } catch { res.status(502).json({ error: "verificacao_falhou" }); }
 });
 app.get("/api/app-update", async (_req, res) => {
