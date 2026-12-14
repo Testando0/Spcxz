@@ -5620,6 +5620,11 @@ function buildSettings(){
         <span style="flex:1;font-size:16px;font-weight:600;">Alterar Senha</span>
         <svg style="width:16px;height:16px;color:var(--text3);" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
       </div>
+      <div class="setting-row" onclick="openUpdates()" style="border-bottom:none;">
+        <div class="setting-icon" style="background:rgba(var(--red-rgb),.12);"><svg style="width:20px;height:20px;color:var(--red);" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M21 12a9 9 0 11-2.64-6.36M21 3v6h-6"/></svg></div>
+        <span style="flex:1;font-size:16px;font-weight:600;">Atualizações</span>
+        <svg style="width:16px;height:16px;color:var(--text3);" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path d="M9 18l6-6-6-6"/></svg>
+      </div>
     </div>
   </div>
 
@@ -9814,6 +9819,38 @@ window.onload=function(){
       if(fromUserGesture)throw err;
     }
   }
+</script>
+<div id="updates-modal" style="display:none;position:fixed;inset:0;z-index:4600;background:rgba(0,0,0,.8);backdrop-filter:blur(8px);align-items:center;justify-content:center;padding:20px;">
+  <div style="width:100%;max-width:380px;background:var(--bg2);border-radius:24px;padding:28px 22px;text-align:center;border:1px solid var(--border);">
+    <div style="font-size:44px;line-height:1;">🔄</div>
+    <h2 style="font-size:19px;font-weight:900;margin:14px 0 8px;">Atualizações</h2>
+    <p id="updates-status" style="font-size:14px;color:var(--text3);line-height:1.5;">Verificando...</p>
+    <button id="updates-btn" onclick="downloadUpdate()" style="display:none;width:100%;margin-top:18px;padding:14px;border:none;border-radius:14px;background:var(--red);color:#fff;font-size:15px;font-weight:800;cursor:pointer;">⬇️ Atualizar agora</button>
+    <button onclick="document.getElementById('updates-modal').style.display='none'" style="width:100%;margin-top:10px;padding:12px;border:1px solid var(--border);border-radius:14px;background:none;color:var(--text);font-size:14px;font-weight:700;cursor:pointer;">Fechar</button>
+  </div>
+</div>
+<script>
+var _updateUrl=null;
+async function openUpdates(){
+  var m=document.getElementById('updates-modal');m.style.display='flex';
+  var st=document.getElementById('updates-status'),btn=document.getElementById('updates-btn');
+  st.textContent='Verificando...';btn.style.display='none';_updateUrl=null;
+  try{
+    var r=await fetch('https://api.github.com/repos/Testando0/Spcxz/releases/tags/latest',{headers:{'Accept':'application/vnd.github+json'}});
+    var d=await r.json();
+    var a=(d.assets||[]).find(function(x){return x.name==='app-debug.apk';});
+    if(!a)throw new Error('sem asset');
+    var cur=localStorage.getItem('apkAssetId');
+    if(!cur){localStorage.setItem('apkAssetId',String(a.id));st.textContent='✅ Você está usando a versão mais recente.';return;}
+    if(String(a.id)===cur){st.textContent='✅ Você está usando a versão mais recente.';}
+    else{_updateUrl=a.browser_download_url;st.textContent='🎉 Tem uma atualização disponível!';btn.style.display='block';}
+  }catch(e){st.textContent='Não foi possível verificar agora. Tente de novo mais tarde.';}
+}
+function downloadUpdate(){
+  if(!_updateUrl)return;
+  var a=document.createElement('a');a.href=_updateUrl;a.download='Redspace.apk';document.body.appendChild(a);a.click();a.remove();
+  document.getElementById('updates-status').textContent='⬇️ Baixando... quando terminar, toque no arquivo baixado para instalar por cima.';
+}
 </script>
 </body>
 </html>
