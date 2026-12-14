@@ -9853,10 +9853,22 @@ async function openUpdates(){
     else{_updateUrl=a.browser_download_url;st.textContent='🎉 Tem uma atualização disponível!';btn.style.display='block';}
   }catch(e){st.textContent='Não foi possível verificar agora. Tente de novo mais tarde.';}
 }
-function downloadUpdate(){
+async function downloadUpdate(){
   if(!_updateUrl)return;
-  var a=document.createElement('a');a.href=_updateUrl;a.download='Redspace.apk';document.body.appendChild(a);a.click();a.remove();
-  document.getElementById('updates-status').textContent='⬇️ Baixando... quando terminar, toque no arquivo baixado para instalar por cima.';
+  var st=document.getElementById('updates-status'),btn=document.getElementById('updates-btn');
+  btn.style.display='none';st.textContent='⬇️ Baixando a atualização...';
+  try{
+    var r=await fetch(_updateUrl);
+    if(!r.ok)throw new Error('download');
+    var blob=await r.blob();
+    var url=URL.createObjectURL(blob);
+    var a=document.createElement('a');a.href=url;a.download='Redspace.apk';document.body.appendChild(a);a.click();a.remove();
+    setTimeout(function(){URL.revokeObjectURL(url);},60000);
+    st.textContent='✅ Download concluído! Toque no arquivo baixado para instalar por cima.';
+  }catch(e){
+    st.textContent='Não foi possível baixar agora. Tente de novo mais tarde.';
+    btn.style.display='block';
+  }
 }
 </script>
 </body>
