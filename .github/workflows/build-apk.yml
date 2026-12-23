@@ -120,8 +120,8 @@ jobs:
         run: ./gradlew assembleDebug --no-daemon
 
       # Artifact é só cópia de conveniência: se a cota de artifacts da
-        # conta estourar, não pode impedir a publicação no Release.
-        - name: Upload APK artifact
+      # conta estourar, não pode impedir a publicação no Release.
+      - name: Upload APK artifact
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
